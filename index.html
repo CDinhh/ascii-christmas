@@ -729,8 +729,9 @@
       //  SEATED on the snow (side-seated + cross-legged), rendered with the
       //  EXACT SAME crisp high-contrast 4×5 ASCII glyphs as the tree & gifts!
       // ========================================================================
-      const CHAR_W = 124;
-      const CHAR_H = 88;
+      const CHAR_W = 142;
+      const CHAR_H = 101;
+      const GROUND_Y = 92; // buffer row where the pair touches the snow
       const CHAR_LEN = CHAR_W * CHAR_H;
       const cR = new Uint8Array(CHAR_LEN);
       const cG = new Uint8Array(CHAR_LEN);
@@ -861,21 +862,94 @@
         }
       }
 
-      function applyCharOutlineAndRim() {
-        // Organic ASCII edge shading instead of a harsh black sticker outline:
-        // top edges catch subtle warm starlight; outer edges darken slightly for 3D depth.
-        for (let y = 1; y < CHAR_H - 1; y++) {
-          for (let x = 1; x < CHAR_W - 1; x++) {
+      // Palette-indexed text sprite: one char per buffer pixel, "." = transparent
+      function stampSprite(rows, pal, left, top, who) {
+        const L = Math.round(left);
+        const T = Math.round(top);
+        for (let y = 0; y < rows.length; y++) {
+          const row = rows[y];
+          for (let x = 0; x < row.length; x++) {
+            const ch = row[x];
+            if (ch === ".") continue;
+            const c = pal[ch];
+            cpx(L + x, T + y, c[0], c[1], c[2], who, 1);
+          }
+        }
+      }
+
+      function checkSprite(name, rows, pal) {
+        for (const row of rows) {
+          console.assert(row.length === rows[0].length, `sprite ${name}: ragged row "${row}"`);
+          for (const ch of row) console.assert(ch === "." || pal[ch], `sprite ${name}: unknown "${ch}"`);
+        }
+      }
+
+      // Tapered capsules: all edges first, then all fills, so joints stay seamless
+      function cCapsules(segs, col, edge, who) {
+        for (let pass = 0; pass < 2; pass++) {
+          for (const [x0, y0, x1, y1, r0, r1] of segs) {
+            const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
+            for (let i = 0; i <= steps; i++) {
+              const k = i / steps;
+              const r = lerp(r0, r1, k) + (pass ? 0 : 0.85);
+              cEllipse(lerp(x0, x1, k), lerp(y0, y1, k), r, r, pass ? col : edge, who);
+            }
+          }
+        }
+      }
+
+      // Two-bone arm: shoulder -> elbow -> wrist with equal bones, elbow bent to `bend` side.
+      // Returns the hand center so callers can attach strings / FX.
+      function drawArm(a) {
+        let dx = a.hx - a.sx;
+        let dy = a.hy - a.sy;
+        let d = Math.max(0.001, Math.hypot(dx, dy));
+        const reach = Math.min(d, a.len - 0.01);
+        const wx = a.sx + (dx / d) * reach;
+        const wy = a.sy + (dy / d) * reach;
+        const half = a.len / 2;
+        const h = Math.sqrt(Math.max(0, half * half - (reach / 2) * (reach / 2))) * (a.soft ?? 1);
+        const ex = (a.sx + wx) / 2 - (dy / d) * h * a.bend;
+        const ey = (a.sy + wy) / 2 + (dx / d) * h * a.bend;
+        const rm = (a.r0 + a.r1) / 2;
+        if (!a.handOnly) cCapsules([[a.sx, a.sy, ex, ey, a.r0, rm], [ex, ey, wx, wy, rm, a.r1]], a.sleeve, a.edge, a.who);
+
+        // forearm direction -> cuff band, hand, thumb, fingertips
+        const fd = Math.max(0.001, Math.hypot(wx - ex, wy - ey));
+        const ux = (wx - ex) / fd;
+        const uy = (wy - ey) / fd;
+        if (!a.handOnly) cCapsules([[wx - ux * 0.7, wy - uy * 0.7, wx + ux * 0.3, wy + uy * 0.3, a.r1 + 0.35, a.r1 + 0.35]], a.cuff, a.edge, a.who);
+        const cx = wx + ux * 2.3;
+        const cy = wy + uy * 2.3;
+        cCapsules([[cx - ux * 0.5, cy - uy * 0.5, cx + ux * 0.9, cy + uy * 0.9, 1.9, 1.6]], a.hand, a.handEdge, a.who);
+        cEllipse(cx - uy * 1.9 * a.thumb - ux * 0.2, cy + ux * 1.9 * a.thumb - uy * 0.2, 0.9, 0.9, a.hand, a.who);
+        if (a.tip) {
+          for (let f = -1; f <= 1; f++) {
+            cpx(cx + ux * 2.4 - uy * f * 1.1, cy + uy * 2.4 + ux * f * 1.1, a.tip[0], a.tip[1], a.tip[2], a.who, 1);
+          }
+        }
+        return { x: cx + ux * 2.4, y: cy + uy * 2.4 };
+      }
+
+      function applyCharOutline() {
+        // Inked look without black: outer contour drops to 55% of its own color,
+        // the boundary between the two characters to 65%, interior keeps a soft grain.
+        for (let y = 0; y < CHAR_H; y++) {
+          for (let x = 0; x < CHAR_W; x++) {
             const i = y * CHAR_W + x;
             if (cMask[i] !== 1) continue;
-            const n = cNoise[i];
-            let mul = n;
-            const topOpen = cMask[i - CHAR_W] === 0;
-            const sideOpen = cMask[i - 1] === 0 || cMask[i + 1] === 0;
-            const botOpen = cMask[i + CHAR_W] === 0;
-            if (topOpen) mul *= 1.12;
-            else if (botOpen) mul *= 0.80;
-            else if (sideOpen) mul *= 0.88;
+            const w = cWho[i];
+            const nb = [
+              x > 0 ? i - 1 : -1,
+              x < CHAR_W - 1 ? i + 1 : -1,
+              y > 0 ? i - CHAR_W : -1,
+              y < CHAR_H - 1 ? i + CHAR_W : -1,
+            ];
+            let mul = cNoise[i] * 0.5 + 0.5;
+            for (const j of nb) {
+              if (j < 0 || cMask[j] === 0) { mul = 0.55; break; }
+              if (w && cWho[j] && cWho[j] !== w) mul = 0.65;
+            }
             cR[i] = clampByte(cR[i] * mul);
             cG[i] = clampByte(cG[i] * mul);
             cB[i] = clampByte(cB[i] * mul);
@@ -883,362 +957,352 @@
         }
       }
 
-      // Luminous ASCII-friendly palettes faithful to the "La La / Ok Ok" reference image
-      const CORE_COL = {
-        hair:       [92, 78, 86],
-        hairDk:     [46, 38, 48],
-        hairHi:     [140, 202, 255],
-        hairHiDot:  [214, 240, 255],
-        skin:       [236, 238, 252],
-        skinShade:  [196, 200, 224],
-        eye:        [10, 8, 16],
-        mouth:      [126, 112, 134],
-        blush:      [130, 186, 250],
-        sweater:    [136, 128, 138],
-        sleeve:     [158, 150, 162],
-        sweaterDk:  [74, 66, 80],
-        sweaterHi:  [184, 178, 192],
-        stripe:     [214, 214, 228],
-        shorts:     [72, 68, 82],
-        sock:       [230, 234, 248],
-        shoe:       [58, 52, 66],
+      // ---------------------------------------------------------- CORE!Frisk --
+      const FRISK = {
+        pal: {
+          d: [70, 50, 46], h: [112, 84, 72], l: [138, 108, 92],
+          B: [96, 172, 240], b: [160, 212, 252],
+          s: [230, 228, 242], S: [194, 192, 216],
+        },
+        head: [
+          "......ddddddd......",
+          "....ddhhhhhhhdd....",
+          "...dhhhhhhhhhhhd...",
+          "..dhhBBhhhhhhhhhd..",
+          ".dhhhBBhbhbhbhhhhd.",
+          ".dhhhhhhhhhhhhhhhd.",
+          "dhhhhhhhhhhhhhhhhhd",
+          "dhhhhhhhhhhhhhhhhhd",
+          "dhhhhhlhhhhhhlhhhhd",
+          "dhhSSSSSShSSSSSShhd",
+          "dhhssssssssssssshhd",
+          "dhhssssssssssssshhd",
+          "dhhssssssssssssshhd",
+          "dhhssssssssssssshhd",
+          "dhhssssssssssssshhd",
+          "dhhssssssssssssshhd",
+          "ddhSsssssssssssShdd",
+          "ddh..sssssssss..hdd",
+          ".dd.............dd.",
+        ],
+        eyePal: { e: [14, 10, 22] },
+        eye: [".ee.", "eeee", "eeee", "eeee", ".ee."],
+        eyeHappy: [".ee.", "eeee", "eeee", ".ee."],
+        mouthPal: { m: [96, 62, 76] },
+        mouth: ["mmm", ".m."],
+        collarPal: { c: [100, 92, 106], W: [148, 140, 154], C: [78, 70, 86] },
+        collar: [
+          "...cccccccccc...",
+          ".ccWWWWWWWWWWcc.",
+          "cWWWWWWWWWWWWWWc",
+          "cWWWCWWWWWWCWWWc",
+          "ccWWWCCCCCCWWWcc",
+          ".cccccccccccccc.",
+        ],
+        sweater: [112, 104, 118],
+        sweaterDk: [92, 84, 98],
+        sweaterLt: [140, 132, 146],
+        stripe: [178, 180, 210],
+        rib: [104, 96, 110],
+        sleeve: [154, 146, 162],
+        sleeveEdge: [84, 76, 92],
+        cuff: [156, 148, 162],
+        skin: [230, 228, 242],
+        skinEdge: [168, 166, 196],
+        shorts: [62, 58, 72],
+        bandaid: [214, 196, 170],
+        bandaidDot: [168, 148, 126],
+        sock: [150, 138, 128],
+        sockLt: [172, 160, 150],
+        boot: [94, 82, 78],
       };
 
-      const ERR_COL = {
-        skull:      [92, 76, 94],
-        skullRim:   [132, 114, 136],
-        eyeRed:     [246, 56, 66],
-        eyeRedDk:   [192, 34, 46],
-        pupilW:     [255, 248, 250],
-        pupilY:     [255, 220, 72],
-        streak:     [60, 146, 255],
-        streakLt:   [124, 194, 255],
-        blushY:     [255, 222, 78],
-        teeth:      [252, 206, 80],
-        teethDk:    [118, 84, 30],
-        scarf:      [52, 122, 248],
-        scarfLt:    [114, 178, 255],
-        scarfDk:    [28, 72, 176],
-        shirtRed:   [236, 56, 64],
-        jacket:     [56, 52, 66],
-        jacketBlue: [52, 122, 248],
-        trimY:      [252, 204, 74],
-        shorts:     [52, 50, 66],
-        shoe:       [58, 50, 68],
-        shoeRed:    [232, 56, 66],
-      };
-
-      // Draw truly SEATED cross-legged Error!Sans (right) in his exact "Ok Ok" look
-      function drawErrorBack(pose, t) {
-        const cx = pose.errBodyX;
-        const hx = pose.errHeadX;
-        const hy = pose.errHeadY;
-        const by = pose.errBodyY;
-
-        // Cross-legged seated hips & folded knees resting WIDE & LOW on the snow
-        cEllipse(cx - 12, 70.5, 11.5, 6.0, ERR_COL.shorts, 2, 0.25);
-        cEllipse(cx + 12, 70.5, 11.5, 6.0, ERR_COL.shorts, 2, 0.25);
-        cLine(cx - 21, 69, cx - 10, 74, 1.3, ERR_COL.scarf, 2); // blue shorts stripe
-        cLine(cx + 21, 69, cx + 10, 74, 1.3, ERR_COL.scarf, 2);
-        // Shins folded horizontally INWARD in front (unmistakably cross-legged!)
-        cLine(cx - 20, 72.5, cx - 2, 78.0, 3.8, ERR_COL.shorts, 2);
-        cLine(cx + 20, 72.5, cx + 2, 78.0, 3.8, ERR_COL.shorts, 2);
-        // Slippers peeking gently in front of crossed knees
-        cEllipse(cx - 1, 79.0, 5.2, 2.8, ERR_COL.shoe, 2, 0.2);
-        cEllipse(cx + 6, 78.4, 5.2, 2.8, ERR_COL.shoe, 2, 0.2);
-        cRect(cx - 4.2, 77.2, 4.2, 1.4, ERR_COL.shoeRed, 2);
-        cRect(cx + 4.8, 76.6, 4.2, 1.4, ERR_COL.shoeRed, 2);
-
-        // Slim mature torso: open dark jacket + blue left panel + red shirt + yellow wavy trim
-        cPoly([[cx - 13, by + 4], [cx + 13, by + 4], [cx + 14, 67], [cx - 14, 67]], ERR_COL.jacket, 2);
-        cPoly([[cx - 13, by + 4], [cx - 3.5, by + 4], [cx - 4.5, 67], [cx - 14, 67]], ERR_COL.jacketBlue, 2);
-        cRect(cx - 3.5, by + 5, 9.0, 22, ERR_COL.shirtRed, 2);
-        // Wavy vivid YELLOW jacket lining down the right front edge
-        cLine(cx + 6.8, by + 7, cx + 10.6, by + 13, 1.1, ERR_COL.trimY, 2);
-        cLine(cx + 10.6, by + 13, cx + 8.6, by + 19, 1.1, ERR_COL.trimY, 2);
-        cLine(cx + 8.6, by + 19, cx + 11.4, 66, 1.1, ERR_COL.trimY, 2);
-
-        // Right arm resting naturally down onto his crossed right knee (with seam + yellow cuff)
-        cLine(cx + 12.2, by + 9, cx + 16.5, 65, 1.2, ERR_COL.shorts, 2); // inner arm seam shadow
-        cLine(cx + 13.5, by + 8, cx + 21.0, 68.5, 3.6, ERR_COL.jacket, 2);
-        cLine(cx + 19.0, 66.5, cx + 22.8, 66.5, 1.2, ERR_COL.trimY, 2); // cuff accent
-        cEllipse(cx + 21.5, 70.5, 3.0, 2.6, ERR_COL.skull, 2);
-        cpx(cx + 22.6, 71.8, ...ERR_COL.trimY, 2);
-
-        // Left arm meeting CORE!Frisk's hand cleanly between them (with seam + yellow cuff)
-        const lxEnd = lerp(cx - 16.5, pose.handX, pose.hold);
-        const lyEnd = lerp(67.5, pose.handY, pose.hold);
-        cLine(cx - 12.0, by + 8, lxEnd, lyEnd, 3.4, ERR_COL.jacketBlue, 2);
-        cLine(lxEnd - 2.2, lyEnd - 2.2, lxEnd + 1.8, lyEnd - 1.2, 1.1, ERR_COL.trimY, 2);
-        cEllipse(lxEnd, lyEnd, 3.0, 2.7, ERR_COL.skull, 2);
-        cpx(lxEnd - 1.2, lyEnd + 1.2, ...ERR_COL.trimY, 2);
-
-        // Flowing royal-BLUE scarf tail trailing gracefully onto the snow on his right
-        const sw = Math.sin(t * 2.0 + 0.6) * 2.0;
-        cLine(cx + 11, by + 4, cx + 19 + sw * 0.4, by + 17, 3.4, ERR_COL.scarf, 2);
-        cLine(cx + 19 + sw * 0.4, by + 17, cx + 27 + sw, 77, 3.0, ERR_COL.scarf, 2);
-        cLine(cx + 15, by + 10, cx + 24 + sw * 0.7, 74, 0.8, ERR_COL.scarfLt, 2);
-
-        // Soft rounded back wrap of royal-BLUE scarf (NO boxy rectangle!)
-        cEllipse(hx, by + 4.8, 17.5, 7.6, ERR_COL.scarfDk, 2);
-        cEllipse(hx, by + 2.4, 18.2, 6.8, ERR_COL.scarf, 2);
-
-        // Smooth rounded warm charcoal-brown skull (clear glowing ASCII characters!)
-        cEllipse(hx, hy - 1.5, 13.8, 13.0, ERR_COL.skull, 2);
-        cEllipse(hx, hy + 5.6, 12.0, 8.2, ERR_COL.skull, 2);
-        for (let x = Math.round(hx - 7); x <= Math.round(hx + 8); x++) {
-          const dx = (x - hx) / 13.8;
-          if (Math.abs(dx) >= 1) continue;
-          const ry = Math.round(hy - 1.5 - 13.0 * Math.sqrt(1 - dx * dx) + 1.2);
-          cpx(x, ry, ...ERR_COL.skullRim, 2);
-          cpx(x, ry + 1, ...ERR_COL.skullRim, 2);
-        }
-
-        // Soft curved front drape of royal-BLUE scarf hugging below his yellow teeth
-        const tuck = pose.errTuck * 2.2;
-        cEllipse(hx, by + 0.4 - tuck, 16.8, 5.2, ERR_COL.scarf, 2);
-        cEllipse(hx, by + 3.8 - tuck * 0.4, 14.5, 4.4, ERR_COL.scarf, 2);
-        cLine(hx - 12, by - 3.0 - tuck, hx + 12, by - 3.6 - tuck, 0.9, ERR_COL.scarfLt, 2);
-        cLine(hx - 10, by + 1.8 - tuck * 0.5, hx + 10, by + 1.0 - tuck * 0.5, 0.75, ERR_COL.scarfDk, 2);
-
-        // Crisp rounded golden-YELLOW teeth peeking cleanly right above the blue scarf
-        if (pose.errTuck < 0.8) {
-          const my = hy + 9.2;
-          cEllipse(hx - 0.5, my + 0.8, 5.4, 2.2, ERR_COL.teeth, 2);
-          cRect(hx - 6.0, my + 1.8, 11.4, 1.8, ERR_COL.scarf, 2);
-          cLine(hx - 2.0, my - 1.2, hx - 2.0, my + 1.6, 0.5, ERR_COL.teethDk, 2);
-          cLine(hx + 1.2, my - 1.2, hx + 1.2, my + 1.6, 0.5, ERR_COL.teethDk, 2);
-        }
-
-        // BIG CLEAR half-lidded vivid RED sclera eyes (unmistakably Error!Sans!)
-        const lEx = hx - 5.2;
-        const rEx = hx + 5.2;
-        const eyeY = hy + 1.2;
-        const eyeRy = pose.errBlink ? 0.9 : pose.errWide ? 4.2 : 3.5;
-
-        cEllipse(lEx, eyeY, 4.6, eyeRy, ERR_COL.eyeRedDk, 2);
-        cEllipse(rEx, eyeY, 4.6, eyeRy, ERR_COL.eyeRedDk, 2);
-        cEllipse(lEx, eyeY + 0.2, 4.0, Math.max(0.7, eyeRy - 0.6), ERR_COL.eyeRed, 2);
-        cEllipse(rEx, eyeY + 0.2, 4.0, Math.max(0.7, eyeRy - 0.6), ERR_COL.eyeRed, 2);
-
-        // Subtle grumpy-shy angled upper eyelids
-        if (!pose.errBlink && !pose.errWide) {
-          const drop = pose.errSoft ? 0.6 : 1.3;
-          cPoly([[lEx - 5.0, eyeY - 4.0], [lEx + 5.0, eyeY - 4.0], [lEx + 4.8, eyeY - 1.6 + drop], [lEx - 4.8, eyeY - 2.4 + drop]], ERR_COL.skull, 2);
-          cPoly([[rEx - 5.0, eyeY - 4.0], [rEx + 5.0, eyeY - 4.0], [rEx + 4.8, eyeY - 2.4 + drop], [rEx - 4.8, eyeY - 1.6 + drop]], ERR_COL.skull, 2);
-        }
-
-        // Sharp asymmetrical pupils: LEFT white oval, RIGHT yellow ring!
-        if (!pose.errBlink) {
-          const pxOff = pose.errLookX * 1.4;
-          const pyOff = pose.errLookY * 0.9;
-          cEllipse(lEx + 1.0 + pxOff * 0.7, eyeY + 1.0 + pyOff * 0.6, 1.5, 1.5, ERR_COL.pupilW, 2);
-          cEllipse(rEx + 0.8 + pxOff * 0.7, eyeY + 0.9 + pyOff * 0.6, 1.8, 1.8, ERR_COL.pupilY, 2);
-          cpx(rEx + 0.8 + pxOff * 0.7, eyeY + 0.9 + pyOff * 0.6, ...ERR_COL.eyeRed, 2);
-        }
-
-        // 3 separated crisp vertical BRIGHT-BLUE tear/glitch streaks under BOTH eyes
-        const stCols = [ERR_COL.streak, ERR_COL.streakLt, ERR_COL.streak];
-        for (let i = 0; i < 3; i++) {
-          const sxL = lEx - 2.4 + i * 2.2;
-          const sxR = rEx - 2.4 + i * 2.2;
-          const len = i === 1 ? 6.2 : 4.8;
-          cRect(sxL, eyeY + 3.2, 1.15, len, stCols[i], 2);
-          cRect(sxR, eyeY + 3.2, 1.15, len, stCols[i], 2);
-        }
-
-        // (Yellow blush dashes removed as requested)
-      }
-
-      // Draw truly SEATED side-tucked CORE!Frisk (left) in their exact "La La" look
       function drawCoreFrisk(pose) {
+        const F = FRISK;
         const cx = pose.coreBodyX;
+        const by = pose.coreBodyY;
         const hx = pose.coreHeadX;
         const hy = pose.coreHeadY;
-        const by = pose.coreBodyY;
 
-        // Exact relaxed forward-angled seated legs matching the user's reference image!
-        // Dark grey shorts
-        cPoly([[cx - 13.0, 61], [cx + 13.0, 61], [cx + 13.5, 68.5], [cx + 0.5, 69.0], [cx, 65.5], [cx - 0.5, 69.0], [cx - 13.5, 68.5]], CORE_COL.shorts, 1);
-
-        // Left pale leg angled slightly outward-left + cute diagonal band-aid on knee!
-        cLine(cx - 7.0, 68.5, cx - 10.2, 76.0, 3.6, CORE_COL.skin, 1);
-        cLine(cx - 12.0, 72.0, cx - 6.8, 73.2, 1.15, [206, 194, 174], 1); // band-aid
-        cpx(cx - 9.4, 72.6, 148, 136, 118, 1, 1);
-
-        // Right pale leg angled slightly straight/forward
-        cLine(cx + 6.4, 68.5, cx + 6.8, 76.0, 3.6, CORE_COL.skin, 1);
-
-        // Cuffed warm grey-brown winter socks & boots resting naturally forward on the snow
-        cRect(cx - 14.6, 75.0, 8.6, 2.8, [164, 156, 150], 1); // left ribbed cuff
-        cRect(cx + 2.6,  75.0, 8.6, 2.8, [164, 156, 150], 1); // right ribbed cuff
-        cEllipse(cx - 10.8, 79.0, 4.8, 2.2, [104, 94, 88], 1, 0.2); // left boot
-        cEllipse(cx + 7.2,  79.0, 4.8, 2.2, [104, 94, 88], 1, 0.2); // right boot
-
-        // Cozy grey-brown turtleneck sweater (gentle side shading, NO dark gash!)
-        cPoly([[cx - 12.2, by + 3.5], [cx + 12.2, by + 3.5], [cx + 13.6, 62], [cx - 13.6, 62]], CORE_COL.sweater, 1);
-        cPoly([[cx - 12.2, by + 3.5], [cx - 8.2, by + 3.5], [cx - 9.4, 62], [cx - 13.6, 62]], [116, 108, 120], 1);
-
-        // TWO crisp signature light-grey horizontal stripes across chest
-        cRect(cx - 10.5, by + 12.0, 21.0, 2.3, CORE_COL.stripe, 1);
-        cRect(cx - 11.0, by + 16.8, 22.0, 2.3, CORE_COL.stripe, 1);
-
-        // Cozy high ribbed turtleneck collar rising right up under the chin!
-        const colX = cx * 0.45 + hx * 0.55;
-        cEllipse(colX, by + 1.4, 8.6, 4.4, CORE_COL.sweaterHi, 1);
-        cLine(colX - 4.6, by + 3.6, colX, by + 5.0, 0.6, CORE_COL.sweaterDk, 1);
-        cLine(colX, by + 5.0, colX + 4.6, by + 3.6, 0.6, CORE_COL.sweaterDk, 1);
-
-        // Arms: ALWAYS clearly separated from sweater torso via inner dark seam shadow,
-        // lighter sleeve tone, and crisp ribbed cuff bands right above the pale white hands!
-        const clasp = Math.max(0, 1 - pose.hold - pose.scarfReach);
-        if (pose.scarfReach > 0.08) {
-          // Left sleeve resting softly inward on lap
-          cLine(cx - 11.2, by + 8, cx - 6.8, by + 20, 1.0, CORE_COL.sweaterDk, 1);
-          cLine(cx - 12.5, by + 7, cx - 7.5, by + 20, 3.1, CORE_COL.sleeve, 1);
-          cEllipse(cx - 6.8, by + 19.6, 3.0, 1.3, CORE_COL.sweaterHi, 1); // cuff
-          cEllipse(cx - 5.2, by + 21.8, 3.0, 2.6, CORE_COL.skin, 1);
-          // Right sleeve reaching clearly up to adjust Error's blue scarf
-          const tx = lerp(pose.handX, pose.errHeadX - 10, pose.scarfReach);
-          const ty = lerp(pose.handY, pose.errBodyY + 1.5, pose.scarfReach);
-          cLine(cx + 11.0, by + 7, tx, ty, 3.1, CORE_COL.sleeve, 1);
-          cEllipse(lerp(cx + 11.0, tx, 0.85), lerp(by + 7, ty, 0.85), 2.8, 1.5, CORE_COL.sweaterHi, 1);
-          cEllipse(tx, ty, 3.0, 2.6, CORE_COL.skin, 1);
-        } else if (clasp > 0.45) {
-          // Exact sweet "La La" clasped hands clearly visible over sweater!
-          cLine(cx - 11.0, by + 8, cx - 5.2, by + 21.5, 1.1, CORE_COL.sweaterDk, 1);
-          cLine(cx + 11.0, by + 8, cx + 5.2, by + 21.5, 1.1, CORE_COL.sweaterDk, 1);
-          cLine(cx - 13.0, by + 7, cx - 5.2, by + 21.8, 3.2, CORE_COL.sleeve, 1);
-          cLine(cx + 13.0, by + 7, cx + 5.2, by + 21.8, 3.2, CORE_COL.sleeve, 1);
-          // Crisp ribbed cuff bands framing both clasped hands
-          cEllipse(cx - 4.8, by + 21.4, 2.8, 1.8, CORE_COL.sweaterHi, 1);
-          cEllipse(cx + 4.8, by + 21.4, 2.8, 1.8, CORE_COL.sweaterHi, 1);
-          cEllipse(cx - 2.0, by + 22.0, 3.4, 2.8, CORE_COL.skin, 1);
-          cEllipse(cx + 2.0, by + 22.0, 3.4, 2.8, CORE_COL.skin, 1);
-        } else {
-          // Left sleeve down to side, right sleeve clearly reaching across to hold Error's hand!
-          cLine(cx - 11.8, by + 8, cx - 14.2, 63, 1.1, CORE_COL.sweaterDk, 1);
-          cLine(cx - 13.6, by + 7, cx - 16.5, 64, 3.2, CORE_COL.sleeve, 1);
-          cEllipse(cx - 16.5, 64.2, 3.2, 1.5, CORE_COL.sweaterHi, 1);
-          cEllipse(cx - 16.8, 67.0, 3.0, 2.6, CORE_COL.skin, 1);
-
-          const rxEnd = lerp(cx + 13.5, pose.handX, pose.hold);
-          const ryEnd = lerp(65, pose.handY, pose.hold);
-          cLine(cx + 11.2, by + 8, lerp(cx + 11.2, rxEnd, 0.72), lerp(by + 8, ryEnd, 0.72) + 1.5, 1.1, CORE_COL.sweaterDk, 1);
-          cLine(cx + 12.6, by + 7, rxEnd, ryEnd, 3.2, CORE_COL.sleeve, 1);
-          cEllipse(lerp(cx + 12.6, rxEnd, 0.8), lerp(by + 7, ryEnd, 0.8), 2.8, 1.6, CORE_COL.sweaterHi, 1);
-          cEllipse(rxEnd, ryEnd, 3.1, 2.7, CORE_COL.skin, 1);
+        // Legs forward: shorts, pale legs, knee band-aid, cuffed socks, boots
+        cPoly([[cx - 12.5, by + 26], [cx + 12.5, by + 26], [cx + 13, by + 33], [cx + 1, by + 33.5], [cx, by + 30.5], [cx - 1, by + 33.5], [cx - 13, by + 33]], F.shorts, 1);
+        cCapsules([[cx - 7, by + 33, cx - 9, by + 43, 3.0, 2.6]], F.skin, F.skinEdge, 1);
+        cCapsules([[cx + 7, by + 33, cx + 7.5, by + 43, 3.0, 2.6]], F.skin, F.skinEdge, 1);
+        cLine(cx - 10.6, by + 36.4, cx - 5.6, by + 37.4, 0.7, F.bandaid, 1);
+        cpx(cx - 8.1, by + 36.9, ...F.bandaidDot, 1);
+        for (const lx of [cx - 9.2, cx + 7.6]) {
+          cEllipse(lx, by + 44.2, 3.9, 2.0, F.sock, 1);
+          cLine(lx - 3.4, by + 43, lx + 3.4, by + 43, 0.5, F.sockLt, 1);
+          cEllipse(lx, by + 48.8, 4.5, 2.3, F.boot, 1, 0.25);
         }
 
-        // Smooth thick warm charcoal-brown bob hair — BACK layer framing cheeks softly
-        cEllipse(hx, hy - 1.2, 15.6, 12.8, CORE_COL.hairDk, 1);
-        cEllipse(hx - 12.2, hy + 4.0, 3.8, 6.8, CORE_COL.hairDk, 1);
-        cEllipse(hx + 12.2, hy + 4.0, 3.8, 6.8, CORE_COL.hairDk, 1);
+        // Sweater body: rounded shoulders, darker right side, two stripes, ribbed hem
+        cPoly([[cx - 9.5, by + 4], [cx + 9.5, by + 4], [cx + 12, by + 8], [cx + 12.5, by + 27], [cx - 12.5, by + 27], [cx - 12, by + 8]], F.sweater, 1);
+        cPoly([[cx - 9.5, by + 4], [cx - 6.5, by + 4], [cx - 9.5, by + 9], [cx - 10, by + 24], [cx - 12.3, by + 24], [cx - 12, by + 8]], F.sweaterLt, 1);
+        cPoly([[cx + 8.5, by + 6], [cx + 12, by + 8], [cx + 12.5, by + 27], [cx + 9.5, by + 27]], F.sweaterDk, 1);
+        cRect(cx - 11, by + 12, 22, 2, F.stripe, 1);
+        cRect(cx - 11.5, by + 17, 23, 2, F.stripe, 1);
+        cRect(cx - 12.5, by + 25, 25, 2.5, F.rib, 1);
+        for (let x = Math.round(cx - 12); x <= cx + 12; x += 2) cpx(x, by + 25.6, ...F.sweaterDk, 1);
 
-        // Cute wide soft marshmallow face sitting RIGHT on the cozy turtleneck (NO skinny neck!)
-        cEllipse(hx, hy + 1.0, 11.2, 8.0, CORE_COL.skin, 1);
-        cEllipse(hx, hy + 4.2, 9.6, 4.6, CORE_COL.skin, 1);
+        // Folded turtleneck collar follows the head a little when she leans
+        const colX = lerp(cx, hx, 0.35);
+        stampSprite(F.collar, F.collarPal, colX - 8, by - 1, 1);
 
-        // Smooth curved bob bangs with gentle soft center dip (matches the cute reference art!)
-        cEllipse(hx, hy - 6.0, 14.2, 6.2, CORE_COL.hair, 1);
-        cEllipse(hx - 12.0, hy + 2.2, 2.8, 7.2, CORE_COL.hair, 1);
-        cEllipse(hx + 12.0, hy + 2.2, 2.8, 7.2, CORE_COL.hair, 1);
-        // Gentle rounded fringe swoop (NO sharp harsh triangles!)
-        cEllipse(hx - 5.8, hy - 3.6, 5.2, 2.6, CORE_COL.hair, 1);
-        cEllipse(hx + 5.8, hy - 3.6, 5.2, 2.6, CORE_COL.hair, 1);
-        cEllipse(hx, hy - 2.8, 2.6, 2.0, CORE_COL.hair, 1);
+        // Head: bob with straight bangs + blue highlight dots, void eyes, tiny smile
+        const L = Math.round(hx) - 9;
+        const T = Math.round(hy);
+        stampSprite(F.head, F.pal, L, T, 1);
+        const lx = Math.max(-1, Math.min(1, Math.round(pose.coreLookX)));
+        const ly = pose.coreLookY < -0.5 ? -1 : 0;
+        const eye = pose.coreHappyEyes ? F.eyeHappy : F.eye;
+        const ey = T + 10 + ly + (pose.coreHappyEyes ? 1 : 0);
+        stampSprite(eye, F.eyePal, L + 5 + lx, ey, 1);
+        stampSprite(eye, F.eyePal, L + 10 + lx, ey, 1);
+        stampSprite(F.mouth, F.mouthPal, L + 8, T + 15, 1);
 
-        // Clear 4 crisp LIGHT-BLUE dot highlights across upper-left bob curve
-        cRect(hx - 8.8, hy - 8.2, 2.8, 1.6, CORE_COL.hairHiDot, 1);
-        cRect(hx - 5.0, hy - 7.4, 2.2, 1.3, CORE_COL.hairHi, 1);
-        cRect(hx - 1.6, hy - 6.9, 1.6, 1.1, CORE_COL.hairHiDot, 1);
-        cpx(hx + 1.2, hy - 6.5, ...CORE_COL.hairHi, 1);
-
-        // BIG adorable hollow pitch-black void eyes tucked right under the curved bangs!
-        const eyeY = hy + 1.4 + pose.coreLookY * 0.55;
-        const lEx = hx - 4.7 + pose.coreLookX * 0.45;
-        const rEx = hx + 4.5 + pose.coreLookX * 0.45;
-        const eyeRy = pose.coreHappyEyes ? 2.8 : 3.6;
-        cEllipse(lEx, eyeY, 3.45, eyeRy, CORE_COL.eye, 1);
-        cEllipse(rEx, eyeY, 3.45, eyeRy, CORE_COL.eye, 1);
-
-        // (Blue blush dashes removed as requested)
-
-        // Cute tiny happy D-shaped smile resting warmly in the middle of the soft cheeks!
-        const mY = hy + 6.4;
-        cEllipse(hx, mY + 0.5, 2.3, 1.0, [248, 248, 255], 1);
-        cLine(hx - 2.3, mY - 0.1, hx + 2.3, mY - 0.1, 0.5, [76, 62, 82], 1);
-        cLine(hx - 1.7, mY + 1.2, hx + 1.7, mY + 1.2, 0.45, [96, 80, 102], 1);
+        // Arms: clasp at rest; right hand offers / holds / fixes the scarf, left rests on lap
+        const claspR = [cx + 1.6, by + 20];
+        const claspL = [cx - 1.6, by + 20];
+        const lap = [cx - 4, by + 23];
+        let rx = lerp(claspR[0], pose.handX - 1.5, pose.offer);
+        let ry = lerp(claspR[1], pose.handY, pose.offer);
+        rx = lerp(rx, pose.errHeadX - 9, pose.scarfReach);
+        ry = lerp(ry, pose.errHeadY + 19, pose.scarfReach);
+        const busy = Math.max(pose.offer, pose.scarfReach);
+        const arm = { len: 23, soft: 0.5, r0: 2.5, r1: 1.9, sleeve: F.sleeve, edge: F.sleeveEdge, cuff: F.cuff, hand: F.skin, handEdge: F.skinEdge, who: 1 };
+        drawArm({ ...arm, sx: cx - 10.5, sy: by + 6.5, hx: lerp(claspL[0], lap[0], busy), hy: lerp(claspL[1], lap[1], busy), bend: 1, thumb: -1 });
+        drawArm({ ...arm, sx: cx + 10.5, sy: by + 6.5, hx: rx, hy: ry, bend: -1, thumb: 1 });
       }
 
-      // No flat hard snow pancakes — let them settle straight into the real ASCII snow disc!
+      // ----------------------------------------------------------- Error!Sans --
+      const ERR = {
+        skull: [84, 68, 76],
+        skullRim: [124, 106, 114],
+        socket: [140, 22, 34],
+        eyeRed: [242, 54, 64],
+        pupilW: [255, 250, 250],
+        pupilY: [255, 220, 72],
+        streak: [56, 140, 255],
+        streakLt: [128, 196, 255],
+        teeth: [252, 206, 80],
+        teethDk: [150, 110, 40],
+        scarfPal: { L: [112, 172, 255], S: [52, 118, 240], D: [28, 70, 178], x: [22, 50, 136] },
+        scarf: [
+          "...LLLLLLLLLLLLLLLLLLLLLL...",
+          ".LLSSSSSSSSSSSSSSSSSSSSSSLL.",
+          "LSSSSSSSSSSSSSSSSSSSSSSSSSSL",
+          "SSSSSSSxxxxSSSSSSSSSSSSSSSSS",
+          "SSSSSSSSSSSxxxxxxSSSSSSSSSSS",
+          "SSSSSSSSSSSSSSSSSxxxxSSSSSSD",
+          "DSSSSSSSSLLLLSSSSSSSSSSSSSSD",
+          "DDSSSSSSSSSSSSLLLLSSSSSSSSDD",
+          ".DDSSSSSSSSSSSSSSSSSSSSSSDD.",
+          "..DDDSSSSSSSSSSSSSSSSSSDDD..",
+          "....DDDDDDDDDDDDDDDDDDDD....",
+        ],
+        jacket: [46, 42, 58],
+        jacketEdge: [26, 22, 34],
+        blue: [50, 112, 234],
+        blueDk: [28, 64, 160],
+        shirt: [232, 54, 62],
+        trim: [252, 204, 74],
+        shorts: [54, 52, 70],
+        shortsDk: [30, 28, 42],
+        shin: [68, 64, 86],
+        shoe: [60, 52, 70],
+        shoeRed: [232, 56, 66],
+        hand: [44, 36, 50],
+        handEdge: [22, 18, 28],
+        starPal: { s: [96, 176, 255], S: [214, 236, 255] },
+        star: ["...s...", "...s...", "sssSsss", ".sSSSs.", "..sSs..", ".ss.ss.", "s.....s"],
+      };
+
+      let errStringTip = null;
+
+      function errArm(side, pose, handOnly = false) {
+        const bx = pose.errBodyX;
+        const by = pose.errBodyY;
+        if (side < 0) {
+          // left arm: knee -> lays his hand over hers (twitches toward it while hesitating)
+          const k = Math.max(pose.hold, pose.hesitate * 0.18);
+          return drawArm({
+            sx: bx - 13.5, sy: by + 6, len: 29, soft: 0.45, r0: 3.0, r1: 2.3, bend: 1, thumb: -1, handOnly,
+            hx: lerp(bx - 16, pose.handX + 1, k), hy: lerp(by + 36, pose.handY - 1.4, k),
+            sleeve: ERR.blue, edge: ERR.blueDk, cuff: ERR.trim, hand: ERR.hand, handEdge: ERR.handEdge, tip: ERR.trim, who: 2,
+          });
+        }
+        // right arm: knee -> raised fingertip that pulls the string star
+        return drawArm({
+          sx: bx + 13.5, sy: by + 6, len: 29, soft: 0.45, r0: 3.0, r1: 2.3, bend: -1, thumb: 1,
+          hx: lerp(bx + 17, bx + 18, pose.starK), hy: lerp(by + 36, by - 3, pose.starK),
+          sleeve: ERR.jacket, edge: ERR.jacketEdge, cuff: ERR.trim, hand: ERR.hand, handEdge: ERR.handEdge, tip: ERR.trim, who: 2,
+        });
+      }
+
+      function drawErrorSans(pose, t) {
+        const E = ERR;
+        const bx = pose.errBodyX;
+        const by = pose.errBodyY;
+        const hx = pose.errHeadX;
+        const hy = pose.errHeadY;
+
+        // Cross-legged: wide knees, shins folded in front, slippers
+        cEllipse(bx - 14, by + 39, 13, 6.5, E.shorts, 2, 0.3);
+        cEllipse(bx + 14, by + 39, 13, 6.5, E.shorts, 2, 0.3);
+        cCapsules([[bx - 24, by + 42, bx - 2, by + 47, 4.0, 3.6]], E.shin, E.shortsDk, 2);
+        cCapsules([[bx + 24, by + 42, bx + 2, by + 47, 4.0, 3.6]], E.shin, E.shortsDk, 2);
+        cEllipse(bx - 1, by + 48, 5.2, 2.6, E.shoe, 2, 0.2);
+        cEllipse(bx + 6, by + 47.5, 5.2, 2.6, E.shoe, 2, 0.2);
+        cRect(bx - 4.5, by + 46.6, 4.4, 1.2, E.shoeRed, 2);
+        cRect(bx + 4.6, by + 46.1, 4.4, 1.2, E.shoeRed, 2);
+
+        // Scarf tail trailing onto the snow on his right
+        const sw = Math.sin(t * 2.0 + 0.6) * 2.0;
+        cCapsules([[hx + 11, hy + 22, bx + 21 + sw * 0.4, by + 18, 3.3, 3.0], [bx + 21 + sw * 0.4, by + 18, bx + 27 + sw, by + 46, 3.0, 2.6]], E.scarfPal.S, E.scarfPal.D, 2);
+        cLine(bx + 21 + sw * 0.4, by + 19, bx + 26 + sw, by + 44, 0.5, E.scarfPal.L, 2);
+
+        // Torso: blue left panel with fold lines, red shirt, black right side with wavy yellow trim
+        cPoly([[bx - 12, by + 2], [bx + 12, by + 2], [bx + 14.5, by + 7], [bx + 15, by + 31], [bx - 15, by + 31], [bx - 14.5, by + 7]], E.jacket, 2);
+        cPoly([[bx - 12, by + 2], [bx - 4, by + 2], [bx - 4.5, by + 31], [bx - 15, by + 31], [bx - 14.5, by + 7]], E.blue, 2);
+        cLine(bx - 10.5, by + 9, bx - 11.5, by + 29, 0.5, E.blueDk, 2);
+        cLine(bx - 7.5, by + 14, bx - 7, by + 30, 0.5, E.blueDk, 2);
+        cRect(bx - 4, by + 3, 9.5, 28, E.shirt, 2);
+        for (let y = by + 4; y <= by + 30; y += 0.5) cpx(bx + 6.5 + Math.sin(y * 0.55) * 1.1, y, ...E.trim, 2);
+
+        errStringTip = errArm(1, pose);
+        errArm(-1, pose);
+
+        // Skull: dark charcoal-brown dome with a faint top rim
+        cEllipse(hx, hy + 9.5, 11, 9.5, E.skull, 2);
+        cEllipse(hx, hy + 13.5, 9.6, 5.5, E.skull, 2);
+        for (let x = Math.round(hx - 6); x <= hx + 3; x++) cpx(x, hy + 1.2 + Math.abs(x - hx + 1.5) * 0.18, ...E.skullRim, 2);
+
+        // Eyes: red sockets with a darker edge, flat drooping lids, asymmetric pupils
+        const eyeY = hy + 10;
+        const lid = pose.errBlink ? 4.2 : pose.errWide ? 0 : pose.errSoft ? 2.2 : 1.4;
+        for (const ex of [hx - 5, hx + 5]) {
+          cEllipse(ex, eyeY, 3.6, 2.6, E.socket, 2);
+          cEllipse(ex, eyeY + 0.2, 2.8, 1.9, E.eyeRed, 2);
+          if (lid > 0) {
+            cRect(ex - 4, eyeY - 3.2, 8, lid + 0.4, E.skull, 2);
+            cLine(ex - 3.6, eyeY - 2.8 + lid, ex + 3.6, eyeY - 2.8 + lid, 0.5, E.socket, 2);
+          }
+        }
+        if (!pose.errBlink) {
+          const px = Math.round(pose.errLookX * 1.2);
+          const py = pose.errLookY < -0.5 ? -1 : pose.errLookY > 0.5 ? 0.6 : 0.4;
+          cRect(hx - 4.4 + px, eyeY + py - 0.6, 2, 2, E.pupilW, 2);
+          cEllipseRing(hx + 5.4 + px, eyeY + py, 1.3, 1.1, 0.9, E.pupilY, 2);
+        }
+        for (let i = 0; i < 3; i++) {
+          const col = i === 1 ? E.streakLt : E.streak;
+          const len = i === 1 ? 4 : 3;
+          cRect(hx - 7.4 + i * 2, eyeY + 2.6, 1, len, col, 2);
+          cRect(hx + 2.6 + i * 2, eyeY + 2.6, 1, len, col, 2);
+        }
+
+        // Teeth peek above the scarf unless he hides in it
+        const tuck = Math.round(pose.errTuck * 2.4);
+        if (tuck < 2) {
+          cEllipse(hx, hy + 15.2, 2.7, 1.3, E.teeth, 2);
+          cpx(hx, hy + 15.2, ...E.teethDk, 2);
+        }
+        stampSprite(E.scarf, E.scarfPal, hx - 14, hy + 16 - tuck, 2);
+      }
+
+      // Drawn after the outline pass so the thin string stays bright
+      function drawStringStar(pose, tip) {
+        if (pose.starK < 0.05 || !tip) return;
+        const sx = pose.starX;
+        const sy = pose.starY;
+        const grow = Math.min(1, pose.starK * 1.25);
+        const n = 40;
+        const c = ERR.starPal.s;
+        for (let i = 0; i <= n * grow; i++) {
+          const k = i / n;
+          const wob = Math.sin(k * Math.PI * 2 + pose.cycle * 3) * 1.6 * (1 - k);
+          cpx(lerp(tip.x, sx, k) + wob, lerp(tip.y, sy + 6, k), c[0], c[1], c[2], 2, 1);
+        }
+        if (pose.starK > 0.75) stampSprite(ERR.star, ERR.starPal, sx - 3, sy, 2);
+      }
+
+      checkSprite("frisk.head", FRISK.head, FRISK.pal);
+      checkSprite("frisk.eye", FRISK.eye, FRISK.eyePal);
+      checkSprite("frisk.eyeHappy", FRISK.eyeHappy, FRISK.eyePal);
+      checkSprite("frisk.mouth", FRISK.mouth, FRISK.mouthPal);
+      checkSprite("frisk.collar", FRISK.collar, FRISK.collarPal);
+      checkSprite("err.scarf", ERR.scarf, ERR.scarfPal);
+      checkSprite("err.star", ERR.star, ERR.starPal);
+
+      // Subtle snow flecks at the boot line
       function drawSnowTuck() {
-        // Subtle scattered single snow flecks tucked lightly at very bottom edge of boots
-        const flecks = [
-          [26, 79], [34, 80], [42, 79], [68, 80], [78, 79], [90, 80], [104, 78],
-        ];
-        for (const [fx, fy] of flecks) {
-          cpx(fx, fy, 198, 214, 232, 0, 1);
-        }
+        const flecks = [[30, 91], [39, 92], [48, 91], [78, 92], [90, 91], [103, 92], [120, 90]];
+        for (const [fx, fy] of flecks) cpx(fx, fy, 198, 214, 232, 0, 1);
       }
 
+      // Pure function of t: 18 s cycle — offer → hesitant hold → scarf fix → lean → string star
       function getCharacterPose(t, boostTime) {
         const cycle = t % 18.0;
-        const hold = smoothstep(3.2, 4.4, cycle) * (1 - smoothstep(16.8, 17.8, cycle));
+        const offer = smoothstep(3.0, 3.9, cycle) * (1 - smoothstep(16.8, 17.8, cycle));
+        const hesitate = smoothstep(3.9, 4.2, cycle) * (1 - smoothstep(5.0, 5.4, cycle));
+        const hold = smoothstep(5.2, 6.6, cycle) * (1 - smoothstep(16.8, 17.8, cycle));
         const scarfReach = smoothstep(7.2, 8.1, cycle) * (1 - smoothstep(10.2, 11.1, cycle));
-        const cuddle = smoothstep(11.0, 12.4, cycle) * (1 - smoothstep(15.2, 16.4, cycle));
-        const stargaze = smoothstep(15.2, 16.0, cycle) * (1 - smoothstep(17.3, 17.9, cycle));
         const startle = smoothstep(8.0, 8.4, cycle) * (1 - smoothstep(9.2, 10.0, cycle));
+        const cuddle = smoothstep(11.0, 12.4, cycle) * (1 - smoothstep(16.9, 17.8, cycle));
+        const stiff = smoothstep(11.5, 11.8, cycle) * (1 - smoothstep(12.4, 12.9, cycle));
+        const starK = smoothstep(14.8, 15.9, cycle) * (1 - smoothstep(17.2, 17.9, cycle));
+        const stargaze = smoothstep(15.4, 16.0, cycle) * (1 - smoothstep(17.3, 17.9, cycle));
         const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0;
 
         const coreBob = Math.sin(t * 2.0) * 0.55;
         const errBob = Math.sin(t * 2.0 + 1.2) * 0.5;
+        const close = Math.max(hold * 0.5, cuddle);
 
-        const coreBodyX = lerp(40.0, 44.0, Math.max(hold * 0.5, cuddle));
-        const errBodyX = lerp(82.0, 78.0, Math.max(hold * 0.5, cuddle));
-
-        const coreHeadX = coreBodyX + lerp(0.5, 5.2, cuddle) + Math.sin(t * 1.4) * 0.35 * (1 - cuddle);
-        const coreHeadY = 27.6 + coreBob + lerp(0, 1.4, cuddle);
-        const coreBodyY = 36.5 + coreBob;
-
-        const errHeadX = errBodyX + lerp(0.0, -2.0, cuddle);
-        const errHeadY = 24.5 + errBob + startle * -1.4;
-        const errBodyY = 38.0 + errBob;
+        const coreBodyX = lerp(46.0, 52.0, close);
+        const errBodyX = lerp(94.0, 88.0, close);
+        const coreHeadX = coreBodyX + lerp(0.5, 8.0, cuddle) + Math.sin(t * 1.4) * 0.35 * (1 - cuddle);
+        const coreHeadY = 22.0 + coreBob + lerp(0, 3.0, cuddle);
+        const coreBodyY = 40.0 + coreBob;
+        const errHeadX = errBodyX + lerp(0.0, -2.5, cuddle) + (stiff > 0.3 ? Math.sin(t * 60) * 0.6 : 0);
+        const errHeadY = 19.5 + errBob - startle * 1.6 - stiff * 0.8;
+        const errBodyY = 42.0 + errBob;
 
         const handX = (coreBodyX + errBodyX) * 0.5;
-        const handY = 58.0 + (coreBob + errBob) * 0.4;
+        const handY = 64.0 + (coreBob + errBob) * 0.4;
 
-        let coreLookX = 0.5;
+        let coreLookX = 0;
         let coreLookY = 0;
-        let errLookX = 0.7;
+        let errLookX = 0.6;
         let errLookY = 0;
+        if (offer > 0.2) coreLookX = 1;
+        if (hesitate > 0.2 || (hold > 0.2 && hold < 0.9)) { errLookX = -1; errLookY = 1; }
+        if (scarfReach > 0.2) { coreLookX = 1; errLookX = -1; errLookY = 0; }
+        if (cuddle > 0.2) { coreLookX = 1; errLookX = -1; errLookY = 0; }
+        if (stargaze > 0.2) { coreLookX = 1; coreLookY = -1.2; errLookX = 1; errLookY = -1.2; }
 
-        if (hold > 0.2 && cuddle < 0.3 && stargaze < 0.3) errLookX = lerp(0.7, -1.0, hold);
-        if (scarfReach > 0.2) { errLookX = -1.0; errLookY = 0; }
-        if (cuddle > 0.2) { coreLookX = 0.8; errLookX = -1.0; }
-        if (stargaze > 0.2) { coreLookX = 0; coreLookY = -1.2; errLookX = 0; errLookY = -1.2; }
-
-        const errBlink = (t % 4.5) > 4.34;
-        const errWide = startle > 0.35 || clickBoost > 0.55;
-        const errSoft = cuddle > 0.4 || stargaze > 0.4;
-        const errBlush = Math.max(clickBoost, startle, cuddle * 0.96, hold * 0.55);
-        const errTuck = Math.max(startle * 0.78, clickBoost * 0.55);
+        const errBlink = (t % 4.5) > 4.34 && hesitate < 0.1 && stiff < 0.1;
+        const errWide = startle > 0.35 || clickBoost > 0.55 || hesitate > 0.5 || stiff > 0.5;
+        const errSoft = (cuddle > 0.4 && stiff < 0.2) || stargaze > 0.4;
+        const errTuck = Math.max(startle * 0.78, clickBoost * 0.55, stiff * 0.5);
         const glitchLevel = Math.max(
           startle * 0.85,
           clickBoost * 1.0,
-          (t % 7.2 > 7.02 && cuddle < 0.2) ? 0.48 : 0
+          hesitate * 0.42,
+          stiff * 0.34,
+          (t % 7.2 > 7.02 && cuddle < 0.2 && hold < 0.2) ? 0.48 : 0
         );
 
         return {
-          cycle, hold, scarfReach, cuddle, stargaze,
+          cycle, offer, hesitate, hold, scarfReach, cuddle, stiff, starK, stargaze,
           coreBodyX, coreBodyY, coreHeadX, coreHeadY,
           errBodyX, errBodyY, errHeadX, errHeadY,
           handX, handY,
+          starX: errBodyX + 14, starY: 3,
           coreLookX, coreLookY,
-          coreHappyEyes: cuddle > 0.45,
-          coreBlush: Math.max(cuddle * 0.9, scarfReach * 0.65, clickBoost * 0.88),
-          coreSmile: Math.max(0.5, hold, cuddle, stargaze * 0.8, clickBoost),
-          errLookX, errLookY, errBlink, errWide, errSoft, errBlush, errTuck,
+          coreHappyEyes: cuddle > 0.45 && stiff < 0.3,
+          errLookX, errLookY, errBlink, errWide, errSoft, errTuck,
+          heartsOn: cuddle > 0.35 && cycle > 12.9,
           errX: errHeadX,
           glitchLevel, clickBoost,
         };
@@ -1482,9 +1546,11 @@
         if (charFade <= 0.01) return;
 
         clearCharBuf();
-        drawErrorBack(pose, t);
+        drawErrorSans(pose, t);
         drawCoreFrisk(pose);
-        applyCharOutlineAndRim();
+        if (pose.hold >= 0.5) errArm(-1, pose, true); // his hand rests on top of hers
+        applyCharOutline();
+        drawStringStar(pose, errStringTip);
         drawSnowTuck();
 
         // Position seated firmly on the front snowy clearing under the tree trunk
@@ -1507,7 +1573,7 @@
         const outW = Math.round(CHAR_W * cellScale * aspectComp);
         const outH = Math.round(CHAR_H * cellScale);
         const startX = Math.round(anchorCellX - outW * 0.5);
-        const startY = Math.round(anchorCellY - outH * (80 / CHAR_H));
+        const startY = Math.round(anchorCellY - outH * (GROUND_Y / CHAR_H));
 
         // Update screen-space hitbox & anchor for floating hearts / speech bubbles
         const pxPerCol = (vw / W) * CW;
@@ -1528,8 +1594,8 @@
 
         // 1) Soft feathery contact shadows tucked naturally beneath each seated character
         const shadows = [
-          { cx: startX + Math.round((pose.coreBodyX / CHAR_W) * outW), cy: startY + Math.round(outH * (80 / CHAR_H)), rx: outW * 0.24, ry: Math.max(2.6, outH * 0.055) },
-          { cx: startX + Math.round((pose.errBodyX / CHAR_W) * outW),  cy: startY + Math.round(outH * (80 / CHAR_H)), rx: outW * 0.26, ry: Math.max(2.6, outH * 0.058) },
+          { cx: startX + Math.round((pose.coreBodyX / CHAR_W) * outW), cy: startY + Math.round(outH * (GROUND_Y / CHAR_H)), rx: outW * 0.24, ry: Math.max(2.6, outH * 0.055) },
+          { cx: startX + Math.round((pose.errBodyX / CHAR_W) * outW),  cy: startY + Math.round(outH * (GROUND_Y / CHAR_H)), rx: outW * 0.26, ry: Math.max(2.6, outH * 0.058) },
         ];
         for (const sh of shadows) {
           for (let ry = Math.floor(sh.cy - sh.ry); ry <= Math.ceil(sh.cy + sh.ry); ry++) {
@@ -1555,7 +1621,7 @@
 
         // 2) Stamp character cells using the EXACT SAME high-contrast Mode 1 ASCII glyphs as the tree!
         const glitchActive = pose.glitchLevel > 0.22;
-        const sliceRow = Math.floor(((t * 31) % 52) + 10);
+        const sliceRow = Math.floor(((t * 31) % 62) + 14);
         const sliceShift = glitchActive
           ? Math.round((Math.sin(t * 88) > 0 ? 1 : -1) * pose.glitchLevel * 3.5)
           : 0;
@@ -2099,7 +2165,7 @@
 
           // Spawn cute floating hearts & frosty breath puffs aligned to taller anime silhouettes
           if (!state.paused && dt > 0) {
-            if ((pose.cuddle > 0.35 || pose.clickBoost > 0.3) && t - lastHeartSpawn > 0.72) {
+            if ((pose.heartsOn || pose.clickBoost > 0.3) && t - lastHeartSpawn > 0.72) {
               lastHeartSpawn = t;
               floatingFx.push({
                 kind: "heart",
@@ -2118,7 +2184,7 @@
               floatingFx.push({
                 kind: "breath",
                 x: charBox.x + charBox.w * (isCore ? 0.33 : 0.65),
-                y: charBox.y + charBox.h * (isCore ? 0.33 : 0.36),
+                y: charBox.y + charBox.h * (isCore ? 0.39 : 0.36),
                 vy: -14,
                 vx: isCore ? -5 : 6,
                 life: 0,

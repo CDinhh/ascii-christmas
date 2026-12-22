@@ -15,8 +15,8 @@ ASCII grid allows, with a mature (non-chibi) build, clearly structured clothes a
 - Still blends into the ASCII scene (same mode-1 glyph stamping, contact shadows).
 
 ## Non-goals
-- No pose change (Sans cross-legged, Frisk legs forward), no timeline change:
-  the 18 s cycle, `getCharacterPose` timings, click bubbles, hearts, glitch all stay.
+- No seated-pose change (Sans cross-legged, Frisk legs forward). The 18 s cycle, click
+  bubbles, hearts and glitch FX stay; beat details change only as listed under Interactions.
 - No change to the tree, background, snow, UI.
 
 ## Anti-goals
@@ -66,11 +66,24 @@ ASCII grid allows, with a mature (non-chibi) build, clearly structured clothes a
 - Clothes: black jacket, blue sleeves/panel with dark seam lines, red shirt, wavy yellow trim.
 - Hands: dark charcoal with yellow fingertips.
 
-### Interactions (unchanged timing, restyled arms)
+### Interactions (same 18 s cycle and beat order, tuned to the characters' personalities)
+Research (fandom, no canon for the pair): Error!Sans has haphephobia (touch → glitch/crash,
+only a trusted few may touch him), is gruff but visibly flustered, uses blue strings from
+his fingertips; CORE!Frisk is calm, gentle, protective, and is that trusted exception.
+User asked for intimate interaction that stays in character; beats approved by me on their behalf:
+1. **Offer & hold (≈3–7 s):** Frisk offers a hand first; Error freezes, small glitch, eyes
+   wide, then slowly lays his hand on hers. (Was: instant hand-hold.)
+2. **Scarf fix (≈7–11 s):** unchanged — Frisk adjusts the scarf, Error startles with a glitch.
+3. **Lean (≈11–15 s):** Frisk leans on his shoulder; Error stiffens ~0.5 s with one small
+   glitch tick, then relaxes (lids soften) and the hearts start.
+4. **String star (≈15–18 s):** Error pulls a blue string from his fingertip and ties a small
+   floating star in front of them; both look up at it. (Was: generic stargaze.)
 - Each arm = shoulder → elbow → hand, elbow placed by a simple bend toward the body, drawn
   as two tapered segments with a seam shadow line; cuff band; mitten/hand shape at the end.
-- Beats keep their current targets: clasped hands, holding hands (`handX/handY`),
-  Frisk reaching to the scarf, cuddle, stargaze.
+
+## Builder calls (made during implementation)
+- Sprites only where shape detail matters: Frisk head/eyes/mouth/collar, Error scarf front, string star. Torso, legs and skull use the existing polygon/ellipse helpers with explicit fold lines, which kept them crisp without hand-typing large maps.
+- Arms use a 2-bone helper with a softened elbow (`soft`), and Error's hand is redrawn over Frisk's while holding hands.
 
 ## Left to the builder
 - Exact pixel art of each sprite and exact palette values (match the reference by eye).
