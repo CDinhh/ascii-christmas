@@ -725,27 +725,21 @@
 
       // ========================================================================
       //  CORE!Frisk × Error!Sans — drawn like the reference art (ink outline,
-      //  flat fills, hatched blush) on a small "art" canvas, then converted to a
-      //  dense ASCII layer whose cells are half the scene's cell size.
+      //  flat fills, hatched blush) on a small "art" canvas at one pixel per
+      //  ASCII cell, then stamped into the scene grid like the tree.
       //  Coordinates are "buffer units": CHAR_W × CHAR_H, GROUND_Y = snow line.
       // ========================================================================
       const CHAR_W = 142;
       const CHAR_H = 101;
       const GROUND_Y = 92; // buffer row where the pair touches the snow
-      const CHAR_DENSITY = 2; // character ASCII cells per scene cell, per axis
-      const CHAR_BG = 110; // glyph background brightness (/256) inside character cells
 
       const artCanvas = document.createElement("canvas");
       const g = artCanvas.getContext("2d", { willReadFrequently: true });
-      const asciiCanvas = document.createElement("canvas");
-      const actx = asciiCanvas.getContext("2d");
-      let asciiImg = null;
-      let ascii32 = null;
       let ART_SX = 1;
       let ART_SY = 1;
 
       const INK = "rgb(34,26,44)";
-      const LW = 0.55; // outline width in buffer units
+      const LW = 0.75; // outline width in buffer units (about one ASCII cell)
       const TAU = Math.PI * 2;
       const rgb = (c, a = 1) => (typeof c === "string" ? c : `rgba(${c[0]},${c[1]},${c[2]},${a})`);
       const lerp2 = (p, q, k) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
@@ -898,26 +892,26 @@
           const ex = cx + s * 3.3;
           const ey = by - 7.3;
           if (pose.coreHappy) {
-            curve(ex - 1.9, ey - 0.2, ex, ey + 1.7, ex + 1.9, ey - 0.2, 0.55, INK);
-            stroke([[ex + s * 1.9, ey - 0.2], [ex + s * 2.5, ey - 0.9]], 0.4, INK);
+            curve(ex - 2, ey - 0.4, ex, ey + 1.9, ex + 2, ey - 0.4, 1.0, INK);
+            stroke([[ex + s * 2, ey - 0.4], [ex + s * 2.7, ey - 1.2]], 0.8, INK);
           } else {
             flat(() => ell(ex + lx, ey + ly, 1.95, 2.35), F.eye);
             flat(() => ell(ex + lx - 0.6, ey + ly - 0.8, 0.45, 0.45), F.eyeHi);
             flat(() => ell(ex + lx + 0.7, ey + ly + 0.9, 0.25, 0.25), F.eyeHi);
             g.beginPath();
             g.ellipse(ex + lx, ey + ly, 2.25, 2.6, 0, Math.PI * 1.08, Math.PI * 1.92);
-            g.lineWidth = 0.45;
+            g.lineWidth = 0.8;
             g.strokeStyle = INK;
             g.stroke();
           }
         }
         if (pose.coreMouth === "open") {
-          inked(() => ell(cx, by - 3.1, 0.95, 0.75), F.mouth, 0.3);
+          inked(() => ell(cx, by - 3.1, 1.1, 0.9), F.mouth, 0.4);
           flat(() => ell(cx, by - 2.8, 0.55, 0.3), F.tongue);
         } else if (pose.coreMouth === "flat") {
-          stroke([[cx - 0.9, by - 3.1], [cx - 0.3, by - 3.45], [cx + 0.3, by - 3.1], [cx + 0.9, by - 3.45]], 0.35, INK);
+          stroke([[cx - 1.1, by - 3.1], [cx - 0.4, by - 3.5], [cx + 0.4, by - 3.1], [cx + 1.1, by - 3.5]], 0.7, INK);
         } else {
-          curve(cx - 1, by - 3.5, cx, by - 2.7, cx + 1, by - 3.5, 0.4, INK);
+          curve(cx - 1.3, by - 3.6, cx, by - 2.5, cx + 1.3, by - 3.6, 0.75, INK);
         }
 
         // side locks framing the cheeks, then blunt bangs with pointed tips over the eyes
@@ -1136,7 +1130,7 @@
         if (pose.errBlush > 0.05) for (const s of [-1, 1]) blush(hx + s * 7, eyeY + 4.6, 3.8, 1.5, E.blush, pose.errBlush);
         for (const ex of [hx - 6.5, hx + 6.5]) {
           if (pose.errBlink) {
-            curve(ex - 3.8, eyeY + 0.6, ex, eyeY + 2.2, ex + 3.8, eyeY + 0.6, 0.6, INK);
+            curve(ex - 3.8, eyeY + 0.6, ex, eyeY + 2.2, ex + 3.8, eyeY + 0.6, 1.0, INK);
             continue;
           }
           g.save();
@@ -1145,7 +1139,7 @@
           g.clip();
           inked(() => ell(ex, eyeY, 4.1, 3.1), E.eyeRed, 0.5);
           g.restore();
-          stroke([[ex - 4.4, eyeY - 3.4 + lid], [ex + 4.4, eyeY - 3.4 + lid]], 0.65, INK);
+          stroke([[ex - 4.4, eyeY - 3.4 + lid], [ex + 4.4, eyeY - 3.4 + lid]], 0.9, INK);
         }
         if (!pose.errBlink && !pose.errSoft) {
           const px = pose.errLookX * 1.3;
@@ -1160,7 +1154,7 @@
         for (const ex of [hx - 6.5, hx + 6.5]) {
           for (let i = 0; i < 3; i++) {
             const x = ex - 2.2 + i * 2.2;
-            stroke([[x, eyeY + 2.7], [x, eyeY + 2.7 + (i === 1 ? 4.6 : 3.8)]], 0.75, i === 1 ? E.tearLt : E.tear);
+            stroke([[x, eyeY + 2.7], [x, eyeY + 2.7 + (i === 1 ? 4.6 : 3.8)]], 1.0, i === 1 ? E.tearLt : E.tear);
           }
         }
 
@@ -1267,91 +1261,8 @@
         vStringStar(pose, tip);
       }
 
-      // Art canvas -> dense ASCII layer (same glyph family as the scene, at half the cell size)
+      // Glyph choices per brightness band (same mapping as the scene's character cells)
       const GLYPH_SETS = [[0, 2, 3, 9], [2, 3, 4, 5], [1, 5, 6, 8], [6, 7, 8, 1]];
-      let fineGlyph = null;
-      function fineGlyphs(cw, ch) {
-        if (fineGlyph && fineGlyph.cw === cw && fineGlyph.ch === ch) return fineGlyph.m;
-        const m = new Uint8Array(10 * cw * ch);
-        for (let gi = 0; gi < 10; gi++) {
-          const rows = GLYPH_ROWS[GLYPH_CHARS[gi]];
-          for (let y = 0; y < ch; y++) {
-            for (let x = 0; x < cw; x++) {
-              m[gi * cw * ch + y * cw + x] = rows[Math.floor((y * CH) / ch)][Math.floor((x * CW) / cw)] === "#" ? 1 : 0;
-            }
-          }
-        }
-        fineGlyph = { cw, ch, m };
-        return m;
-      }
-
-      function drawCharacterLayer(t, pose, alpha) {
-        if (charBox.w <= 0 || alpha <= 0.01) return;
-        const fcw = Math.max(2, Math.round((charBox.pxPerCol * dpr) / CHAR_DENSITY));
-        const fch = Math.max(2, Math.round((charBox.pxPerRow * dpr) / CHAR_DENSITY));
-        const cols = Math.ceil((charBox.w * dpr) / fcw);
-        const rows = Math.ceil((charBox.h * dpr) / fch);
-        if (artCanvas.width !== cols || artCanvas.height !== rows) {
-          artCanvas.width = cols;
-          artCanvas.height = rows;
-        }
-        ART_SX = cols / CHAR_W;
-        ART_SY = rows / CHAR_H;
-        drawCharacters(t, pose);
-        const src = g.getImageData(0, 0, cols, rows).data;
-
-        const W2 = cols * fcw;
-        const H2 = rows * fch;
-        if (asciiCanvas.width !== W2 || asciiCanvas.height !== H2 || !asciiImg) {
-          asciiCanvas.width = W2;
-          asciiCanvas.height = H2;
-          asciiImg = actx.createImageData(W2, H2);
-          ascii32 = new Uint32Array(asciiImg.data.buffer);
-        }
-        ascii32.fill(0);
-        const gm = fineGlyphs(fcw, fch);
-        const gsz = fcw * fch;
-
-        // Error's glitch: a horizontal slice of his side jumps sideways
-        const glitch = pose.glitchLevel > 0.22;
-        const slice0 = Math.floor(((((t * 31) % 62) + 14) * rows) / CHAR_H);
-        const slice1 = slice0 + Math.round((4 * rows) / CHAR_H);
-        const shift = glitch ? Math.round((Math.sin(t * 88) > 0 ? 1 : -1) * pose.glitchLevel * 3.5 * CHAR_DENSITY) : 0;
-        const split = Math.round((((pose.coreBodyX + pose.errBodyX) * 0.5 + 4) * cols) / CHAR_W);
-
-        for (let ry = 0; ry < rows; ry++) {
-          const inSlice = glitch && ry >= slice0 && ry < slice1;
-          for (let rx = 0; rx < cols; rx++) {
-            let sx = rx;
-            if (inSlice && rx > split) {
-              sx = rx - shift;
-              if (sx <= split || sx >= cols) continue;
-            }
-            const si = (ry * cols + sx) * 4;
-            if (src[si + 3] < 128) continue;
-            const r = src[si];
-            const gg = src[si + 1];
-            const b = src[si + 2];
-            const lum = (r * 3 + gg * 4 + b) >> 3;
-            const set = lum > 190 ? 0 : lum > 130 ? 1 : lum > 70 ? 2 : 3;
-            const gid = GLYPH_SETS[set][(ry * (3 + set * 2) + rx * (set === 3 ? 3 : 1)) & 3];
-            const fg = packRGB(r, gg, b);
-            const bg = packRGB((r * CHAR_BG) >> 8, (gg * CHAR_BG) >> 8, (b * CHAR_BG) >> 8);
-            const gBase = gid * gsz;
-            for (let dy = 0; dy < fch; dy++) {
-              let o = (ry * fch + dy) * W2 + rx * fcw;
-              const gr = gBase + dy * fcw;
-              for (let dx = 0; dx < fcw; dx++) ascii32[o++] = gm[gr + dx] ? fg : bg;
-            }
-          }
-        }
-        actx.putImageData(asciiImg, 0, 0);
-        octx.save();
-        octx.imageSmoothingEnabled = false;
-        octx.globalAlpha = alpha;
-        octx.drawImage(asciiCanvas, charBox.x, charBox.y, W2 / dpr, H2 / dpr);
-        octx.restore();
-      }
 
       // Story (plays once, then rests in the cozy final state; Replay restarts it):
       //  1  0.0–3.6  Frisk hums and sways, Error sits arms crossed, glances at her
@@ -1699,7 +1610,7 @@
         render(state.t, 0);
       });
 
-      // Place CORE!Frisk × Error!Sans in the scene: contact shadows, hitbox, glitch sparks
+      // Stamp CORE!Frisk × Error!Sans directly into the scene's 4×5 ASCII cell buffer
       function stampCharactersIntoGrid(t, pose) {
         const charFade = smoothstep(0.6, 1.3, t);
         if (charFade <= 0.01) return;
@@ -1770,8 +1681,53 @@
           }
         }
 
-        // 2) The characters themselves are drawn as a denser ASCII layer on the overlay
+        // 2) Draw the illustrated pair at one art pixel per cell, then stamp each cell
+        //    with the SAME Mode 1 ASCII glyphs as the tree
+        if (artCanvas.width !== outW || artCanvas.height !== outH) {
+          artCanvas.width = outW;
+          artCanvas.height = outH;
+        }
+        ART_SX = outW / CHAR_W;
+        ART_SY = outH / CHAR_H;
+        drawCharacters(t, pose);
+        const src = g.getImageData(0, 0, outW, outH).data;
         const glitchActive = pose.glitchLevel > 0.22;
+        const sliceRow = Math.floor(((((t * 31) % 62) + 14) * outH) / CHAR_H);
+        const sliceShift = glitchActive ? Math.round((Math.sin(t * 88) > 0 ? 1 : -1) * pose.glitchLevel * 3.5) : 0;
+        const split = Math.round((((pose.coreBodyX + pose.errBodyX) * 0.5 + 4) * outW) / CHAR_W);
+
+        for (let oy = 0; oy < outH; oy++) {
+          const ry = startY + oy;
+          if (ry < 0 || ry >= ROWS) continue;
+          for (let ox = 0; ox < outW; ox++) {
+            const si = (oy * outW + ox) * 4;
+            if (src[si + 3] < 128) continue;
+            let rx = startX + ox;
+            // horizontal glitch slice only on Error!Sans' side
+            if (glitchActive && ox > split && oy >= sliceRow && oy < sliceRow + 4) rx += sliceShift;
+            if (rx < 0 || rx >= COLS) continue;
+
+            const cell = ry * COLS + rx;
+            const rr = src[si];
+            const gg = src[si + 1];
+            const bb = src[si + 2];
+            // True ASCII luminance mapping: denser glyphs (@#$) on brights, lighter (*+=) on darks
+            const lum = (rr * 3 + gg * 4 + bb) >> 3;
+            const set = lum > 190 ? 0 : lum > 130 ? 1 : lum > 70 ? 2 : 3;
+            cellZ[cell] = 2.6;
+            cellGid[cell] = GLYPH_SETS[set][(ry * (3 + set * 2) + rx * (set === 3 ? 3 : 1)) & 3];
+            if (charFade >= 0.99) {
+              cellR[cell] = rr;
+              cellG[cell] = gg;
+              cellB[cell] = bb;
+            } else {
+              cellR[cell] = lerp(cellR[cell], rr, charFade) | 0;
+              cellG[cell] = lerp(cellG[cell], gg, charFade) | 0;
+              cellB[cell] = lerp(cellB[cell], bb, charFade) | 0;
+            }
+            cellMode[cell] = 1;
+          }
+        }
 
         // 3) Subtle authentic ASCII glitch sparks around Error!Sans during glitch bursts
         if (glitchActive) {
@@ -2244,8 +2200,6 @@
 
         const charAlpha = smoothstep(0.6, 1.3, t);
         if (charAlpha > 0.01 && charBox.w > 0) {
-          drawCharacterLayer(t, pose, charAlpha);
-
           // Tiny floating "ERROR" flicker during strong glitch
           if (pose.glitchLevel > 0.62) {
             octx.save();
