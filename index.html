@@ -1,0 +1,2290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Christmas Tree</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #02040a;
+      --surface: rgba(12, 18, 34, 0.56);
+      --surface-hover: rgba(28, 40, 70, 0.72);
+      --border: rgba(205, 222, 255, 0.18);
+      --text: rgba(242, 246, 255, 0.92);
+      --muted: rgba(200, 214, 240, 0.58);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      overflow: hidden;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: -moz-crisp-edges;
+      image-rendering: crisp-edges;
+      image-rendering: pixelated;
+    }
+
+    #scene {
+      z-index: 1;
+    }
+
+    #overlay {
+      z-index: 2;
+      cursor: pointer;
+    }
+
+    .controls {
+      position: fixed;
+      left: 50%;
+      bottom: max(10px, env(safe-area-inset-bottom, 10px));
+      transform: translateX(-50%);
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: rgba(6, 10, 22, 0.58);
+      border: 1px solid rgba(205, 222, 255, 0.16);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      white-space: nowrap;
+      max-width: calc(100vw - 24px);
+    }
+
+    button {
+      appearance: none;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 13px;
+      font: inherit;
+      font-size: 12px;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, transform 80ms ease;
+    }
+
+    button:hover {
+      background: var(--surface-hover);
+      border-color: rgba(220, 232, 255, 0.36);
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+      padding: 0 6px 0 2px;
+    }
+
+    @media (max-width: 720px) {
+      .hint {
+        display: none;
+      }
+      button {
+        padding: 5px 11px;
+        font-size: 11.5px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="viewport">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <canvas id="overlay" aria-label="Full ASCII Christmas tree winter scene with CORE!Frisk and Error!Sans sitting together under the tree"></canvas>
+  </div>
+
+  <nav class="controls" aria-label="Animation controls">
+    <button id="toggleBtn" type="button">Pause</button>
+    <button id="replayBtn" type="button">Replay</button>
+    <span class="hint">Click pair · Space: pause · R: replay</span>
+  </nav>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // ------------------------------------------------------------ constants --
+      // Ultra-fine 4x5 micro-ASCII grid across the entire scene AND both characters
+      const CW = 4;
+      const CH = 5;
+      let ROWS = 200; // 200 rows on desktop/laptop, 150 on compact phones
+      let H_ACTUAL = ROWS * CH;
+
+      const TREE_H = 2.5;
+      const TREE_R = 1.15;
+      const BASE_Y = -1.2;
+      const TIERS = 5;
+      const TREE_ANGLE = 0.04; // Fixed calm front-facing angle matching the seated pair
+      const COS_TREE = Math.cos(TREE_ANGLE);
+      const SIN_TREE = Math.sin(TREE_ANGLE);
+
+      const CAM_DIST = 9.0;
+      const TILT = 0.22;
+      const COS_TILT = Math.cos(TILT);
+      const SIN_TILT = Math.sin(TILT);
+
+      const GOLD = [255, 205, 70];
+      const RED = [230, 45, 50];
+      const BAUBLES = [
+        RED,
+        GOLD,
+        [70, 130, 255],
+        [255, 125, 190],
+        [255, 150, 40],
+        [170, 90, 230],
+      ];
+
+      // Gifts arranged cleanly left & right behind/beside the seated pair
+      // [angleDeg, distance, [sx, sy, sz], yawDeg, boxColor, ribbonColor, delay]
+      const GIFTS = [
+        [168, 1.48, [0.54, 0.42, 0.48], 22,  [150, 100, 210], GOLD, 0.00],
+        [212, 1.42, [0.42, 0.54, 0.42], -18, [60, 170, 90],   RED,  0.22],
+        [238, 1.46, [0.52, 0.38, 0.46], 30,  RED,             GOLD, 0.44],
+        [322, 1.46, [0.44, 0.36, 0.44], 12,  [60, 100, 230],  RED,  0.66],
+        [348, 1.42, [0.48, 0.45, 0.48], -28, [235, 120, 40],  GOLD, 0.88],
+        [14,  1.48, [0.46, 0.34, 0.44], 18,  RED,             GOLD, 1.10],
+      ];
+
+      // Flanking background pine trees: [xOffset, zDepth, height, radius, brightness, hasLights, swayAmp, swaySpeed, phase]
+      const BG_TREES = [
+        [-3.25, -2.0, 1.72, 0.72, 0.88, true,  0.14, 1.15, 0.3],
+        [-4.25, -2.9, 2.15, 0.88, 0.74, false, 0.17, 0.92, 1.8],
+        [-5.35, -2.2, 1.50, 0.64, 0.82, true,  0.12, 1.28, 3.1],
+        [-6.30, -3.5, 2.00, 0.84, 0.66, false, 0.16, 0.86, 4.4],
+        [ 3.25, -2.0, 1.66, 0.70, 0.88, true,  0.14, 1.08, 2.1],
+        [ 4.25, -2.9, 2.10, 0.86, 0.74, false, 0.17, 0.95, 0.7],
+        [ 5.35, -2.2, 1.46, 0.62, 0.82, true,  0.12, 1.22, 4.9],
+        [ 6.30, -3.5, 1.95, 0.82, 0.66, false, 0.16, 0.88, 2.9],
+      ];
+
+      const LAMPS = [
+        [-1.98, -0.35],
+        [ 1.98, -0.35],
+      ];
+
+      const GLYPH_CHARS = "01#$%&*+=@";
+      const GLYPH_ROWS = {
+        "0": [".##.", "#..#", "#..#", "#..#", ".##."],
+        "1": ["..#.", ".##.", "..#.", "..#.", ".###"],
+        "#": ["#.#.", "####", "#.#.", "####", "#.#."],
+        "$": [".###", "#.#.", ".##.", ".#.#", "###."],
+        "%": ["##.#", "#.#.", ".#..", ".#.#", "#.##"],
+        "&": [".#..", "#.#.", ".#.#", "#.#.", ".##."],
+        "*": ["#..#", ".##.", "####", ".##.", "#..#"],
+        "+": ["....", ".#..", "###.", ".#..", "...."],
+        "=": ["....", "###.", "....", "###.", "...."],
+        "@": [".##.", "#.##", "#.##", "#...", ".##."],
+      };
+
+      const GLYPH_MUL = new Uint16Array(10 * CH * CW);
+      for (let g = 0; g < GLYPH_CHARS.length; g++) {
+        const rows = GLYPH_ROWS[GLYPH_CHARS[g]];
+        const base = g * CH * CW;
+        for (let r = 0; r < CH; r++) {
+          for (let c = 0; c < CW; c++) {
+            GLYPH_MUL[base + r * CW + c] = rows[r][c] === "#" ? 256 : 78;
+          }
+        }
+      }
+
+      const NSNOW_BG = 720;
+      const NSNOW_FG = 95;
+      const NSKY_STARS = 260;
+
+      // ------------------------------------------------------------- seeded RNG --
+      function makeRng(seed) {
+        let s = seed >>> 0;
+        const rand = () => {
+          s = (s + 0x6d2b79f5) | 0;
+          let t = Math.imul(s ^ (s >>> 15), 1 | s);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        const uniform = (a, b) => a + (b - a) * rand();
+        let hasSpare = false;
+        let spare = 0;
+        const normal = () => {
+          if (hasSpare) {
+            hasSpare = false;
+            return spare;
+          }
+          let u = 0;
+          let v = 0;
+          while (u === 0) u = rand();
+          while (v === 0) v = rand();
+          const mag = Math.sqrt(-2.0 * Math.log(u));
+          spare = mag * Math.sin(2.0 * Math.PI * v);
+          hasSpare = true;
+          return mag * Math.cos(2.0 * Math.PI * v);
+        };
+        return { rand, uniform, normal };
+      }
+
+      const rng = makeRng(7);
+
+      function clampByte(v) {
+        return v < 0 ? 0 : v > 255 ? 255 : v | 0;
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+      }
+
+      function packRGB(r, g, b) {
+        return (0xff000000 | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255)) >>> 0;
+      }
+
+      function treeRadius(h) {
+        const frac = (h * TIERS) % 1.0;
+        return TREE_R * (1 - h) * (0.62 + 0.38 * (1 - frac));
+      }
+
+      // ----------------------------------------------------- hero scene builder --
+      function buildHeroScene() {
+        const pos = [];
+        const col = [];
+        const t0 = [];
+        const kind = []; // 0 = normal, 1 = twinkling light, 2 = garland wave
+        const relH = [];
+
+        const push = (x, y, z, r, g, b, time, k = 0, rh = 0) => {
+          pos.push(x, y, z);
+          col.push(clampByte(r), clampByte(g), clampByte(b));
+          t0.push(time);
+          kind.push(k);
+          relH.push(rh);
+        };
+
+        const pushSphere = (cx, cy, cz, radius, n, color, time, rh) => {
+          for (let i = 0; i < n; i++) {
+            const vx = rng.normal();
+            const vy = rng.normal();
+            const vz = rng.normal();
+            const len = Math.hypot(vx, vy, vz) || 1;
+            const s = radius / len;
+            push(cx + vx * s, cy + vy * s, cz + vz * s, color[0], color[1], color[2], time, 0, rh);
+          }
+        };
+
+        // Snowy ground disc
+        for (let i = 0; i < 56000; i++) {
+          const r = 1.88 * Math.sqrt(rng.rand());
+          const a = rng.rand() * Math.PI * 2;
+          const shade = 192 + rng.rand() * 58;
+          push(
+            r * Math.cos(a),
+            BASE_Y - 0.02,
+            r * Math.sin(a),
+            shade * 0.85,
+            shade * 0.93,
+            shade,
+            r * 0.3,
+            0,
+            0
+          );
+        }
+
+        // Trunk
+        for (let i = 0; i < 280; i++) {
+          const h = rng.rand();
+          const a = rng.rand() * Math.PI * 2;
+          push(
+            0.135 * Math.cos(a),
+            BASE_Y + h * 0.32,
+            0.135 * Math.sin(a),
+            110,
+            70,
+            40,
+            0.2,
+            0,
+            h * 0.06
+          );
+        }
+
+        // Tree body
+        for (let i = 0; i < 40000; i++) {
+          const h = Math.pow(rng.rand(), 0.85);
+          const a = rng.rand() * Math.PI * 2;
+          const r = treeRadius(h) * (1 - Math.pow(rng.rand(), 3.2) * 0.78);
+          const k = rng.rand();
+          const isTwinkle = i % 105 === 0 && h > 0.08 && h < 0.92;
+          if (isTwinkle) {
+            const warm = rng.rand() < 0.72;
+            push(
+              r * Math.cos(a),
+              BASE_Y + h * TREE_H,
+              r * Math.sin(a),
+              warm ? 255 : 155,
+              warm ? 236 : 225,
+              warm ? 150 : 255,
+              0.4 + h * 2.4 + rng.rand() * 0.25,
+              1,
+              h
+            );
+          } else {
+            push(
+              r * Math.cos(a),
+              BASE_Y + h * TREE_H,
+              r * Math.sin(a),
+              15 + 35 * k,
+              105 + 125 * k,
+              25 + 40 * k,
+              0.4 + h * 2.4 + rng.rand() * 0.25,
+              0,
+              h
+            );
+          }
+        }
+
+        // Garland spiral
+        const garlandH = new Float32Array(7800);
+        for (let i = 0; i < 7800; i++) garlandH[i] = rng.uniform(0.07, 0.90);
+        garlandH.sort();
+        for (let i = 0; i < 7800; i++) {
+          const h = garlandH[i];
+          const ang = h * 5.5 * Math.PI * 2;
+          const r = treeRadius(h) * 1.04;
+          const m = rng.uniform(0.82, 1.1);
+          push(
+            r * Math.cos(ang),
+            BASE_Y + h * TREE_H + rng.uniform(-0.018, 0.018),
+            r * Math.sin(ang),
+            RED[0] * m,
+            RED[1] * m,
+            RED[2] * m,
+            2.9 + (h - 0.07) * 1.9,
+            2,
+            h
+          );
+        }
+
+        // Baubles
+        for (let i = 0; i < 24; i++) {
+          const h = rng.uniform(0.08, 0.85);
+          const a = rng.uniform(0, Math.PI * 2);
+          const r = treeRadius(h) * 0.97;
+          pushSphere(
+            r * Math.cos(a),
+            BASE_Y + h * TREE_H - 0.03,
+            r * Math.sin(a),
+            0.1,
+            400,
+            BAUBLES[i % BAUBLES.length],
+            4.0 + i * 0.08,
+            h
+          );
+        }
+
+        // Gifts flanking left & right
+        for (const [deg, dist, size, yawDeg, boxCol, ribCol, delay] of GIFTS) {
+          const [sx, sy, sz] = size;
+          const a = (deg * Math.PI) / 180;
+          const yaw = (yawDeg * Math.PI) / 180;
+          const cyaw = Math.cos(yaw);
+          const syaw = Math.sin(yaw);
+          const bx = dist * Math.cos(a);
+          const by = BASE_Y + sy / 2;
+          const bz = dist * Math.sin(a);
+
+          const areas = [sy * sz, sy * sz, sx * sz, sx * sz, sx * sy, sx * sy];
+          const totalArea = areas.reduce((acc, v) => acc + v, 0);
+          const cdf = new Float64Array(6);
+          let acc = 0;
+          for (let f = 0; f < 6; f++) {
+            acc += areas[f] / totalArea;
+            cdf[f] = acc;
+          }
+          const w = (0.06 * (sx + sz)) / 1.0;
+
+          for (let i = 0; i < 5200; i++) {
+            const u = rng.rand();
+            let face = 5;
+            for (let f = 0; f < 6; f++) {
+              if (u < cdf[f]) {
+                face = f;
+                break;
+              }
+            }
+            let px = (rng.rand() - 0.5) * sx;
+            let py = (rng.rand() - 0.5) * sy;
+            let pz = (rng.rand() - 0.5) * sz;
+            let nx = 0;
+            let nz = 0;
+
+            const axis = (face / 2) | 0;
+            const sign = face % 2 ? 1 : -1;
+            if (axis === 0) {
+              px = (sign * sx) / 2;
+              nx = sign;
+            } else if (axis === 1) {
+              py = (sign * sy) / 2;
+            } else {
+              pz = (sign * sz) / 2;
+              nz = sign;
+            }
+
+            const isRib = (Math.abs(px) < w && nx === 0) || (Math.abs(pz) < w && nz === 0);
+            const c = isRib ? ribCol : boxCol;
+            const m = rng.uniform(0.85, 1.1);
+            const time = 4.4 + delay + (py / sy + 0.5) * 0.35 + (isRib ? 0.25 : 0);
+
+            const rx = px * cyaw + pz * syaw + bx;
+            const rz = -px * syaw + pz * cyaw + bz;
+            push(rx, py + by, rz, c[0] * m, c[1] * m, c[2] * m, time, 0, 0);
+          }
+
+          for (const sgn of [-1, 1]) {
+            const ox = sgn * 0.07;
+            const oy = sy / 2 + 0.03;
+            for (let i = 0; i < 85; i++) {
+              const vx = rng.normal();
+              const vy = rng.normal();
+              const vz = rng.normal();
+              const len = Math.hypot(vx, vy, vz) || 1;
+              const s = 0.055 / len;
+              const px = ox + vx * s;
+              const py = oy + vy * s;
+              const pz = vz * s;
+              const rx = px * cyaw + pz * syaw + bx;
+              const rz = -px * syaw + pz * cyaw + bz;
+              push(rx, py + by, rz, ribCol[0], ribCol[1], ribCol[2], 5.3 + delay, 0, 0);
+            }
+          }
+        }
+
+        // Pre-rotate hero points once by the fixed TREE_ANGLE (no spinning!)
+        const count = t0.length;
+        const posArr = new Float32Array(pos);
+        for (let i = 0; i < count; i++) {
+          const p = i * 3;
+          const x = posArr[p];
+          const z = posArr[p + 2];
+          posArr[p] = x * COS_TREE + z * SIN_TREE;
+          posArr[p + 2] = -x * SIN_TREE + z * COS_TREE;
+        }
+
+        return {
+          count,
+          pos: posArr,
+          col: new Uint8Array(col),
+          t0: new Float32Array(t0),
+          kind: new Uint8Array(kind),
+          relH: new Float32Array(relH),
+        };
+      }
+
+      function buildStar() {
+        const x = [];
+        const y = [];
+        const z = [];
+        const sector = (2 * Math.PI) / 5;
+        const halfSector = Math.PI / 5;
+        while (x.length < 2000) {
+          const px = rng.uniform(-1, 1);
+          const py = rng.uniform(-1, 1);
+          const ang = Math.atan2(py, px);
+          const rad = Math.hypot(px, py);
+          const raw = (ang - Math.PI / 2 + halfSector) % sector;
+          const mod = raw < 0 ? raw + sector : raw;
+          const d = Math.abs(mod - halfSector);
+          if (rad <= 1.0 + ((0.42 - 1.0) * d) / halfSector) {
+            x.push(px * 0.21);
+            y.push(py * 0.21);
+            z.push(rng.uniform(-0.04, 0.04));
+          }
+        }
+        return {
+          count: x.length,
+          x: new Float32Array(x),
+          y: new Float32Array(y),
+          z: new Float32Array(z),
+          cy: BASE_Y + TREE_H + 0.14,
+        };
+      }
+
+      function buildBackgroundForest() {
+        const pos = [];
+        const col = [];
+        const kind = [];
+        const treeIdx = [];
+        const relH = [];
+        const treeRanges = [];
+
+        for (let ti = 0; ti < BG_TREES.length; ti++) {
+          const start = kind.length;
+          const [ox, oz, th, tr, bright, hasLights] = BG_TREES[ti];
+          const baseY = BASE_Y - 0.04 + (oz < -2.6 ? 0.08 : 0.0);
+
+          for (let i = 0; i < 320; i++) {
+            const h = rng.rand();
+            const rad = 0.095 * (1 - h * 0.25);
+            const a = rng.rand() * Math.PI * 2;
+            pos.push(ox + rad * Math.cos(a), baseY + h * 0.34, oz + rad * Math.sin(a));
+            const s = (0.85 + 0.25 * rng.rand()) * bright;
+            col.push(clampByte(126 * s), clampByte(82 * s), clampByte(52 * s));
+            kind.push(0);
+            treeIdx.push(ti);
+            relH.push(h * 0.14);
+          }
+
+          const tiers = 5.0;
+          const nPts = 7600;
+          for (let i = 0; i < nPts; i++) {
+            const h = Math.pow(rng.rand(), 0.88);
+            const frac = (h * tiers) % 1.0;
+            const maxR = tr * (1 - h * 0.96) * (0.48 + 0.52 * (1 - frac));
+            const r = maxR * (1 - Math.pow(rng.rand(), 2.8) * 0.58);
+            const a = rng.rand() * Math.PI * 2;
+            const px = ox + r * Math.cos(a);
+            const py = baseY + 0.22 + h * th;
+            const pz = oz + r * Math.sin(a);
+
+            const isFront = Math.sin(a) > 0.1;
+            if (hasLights && isFront && i % 220 === 0 && h > 0.1 && h < 0.86 && r > maxR * 0.72) {
+              pos.push(px, py, pz);
+              const warm = rng.rand() < 0.7;
+              col.push(warm ? 255 : 240, warm ? 218 : 92, warm ? 115 : 88);
+              kind.push(1);
+            } else {
+              const snowCap = frac < 0.17 && r > maxR * 0.56;
+              const upperBranch = frac < 0.36;
+              const depthShade = 0.72 + 0.28 * Math.sin(a);
+              const k = rng.rand();
+              pos.push(px, py, pz);
+              if (snowCap) {
+                const s = (195 + k * 55) * bright * depthShade;
+                col.push(clampByte(s * 0.84), clampByte(s * 0.94), clampByte(s * 1.12));
+              } else if (upperBranch) {
+                col.push(
+                  clampByte((26 + 34 * k) * bright * depthShade),
+                  clampByte((108 + 90 * k) * bright * depthShade),
+                  clampByte((76 + 52 * k) * bright * depthShade)
+                );
+              } else {
+                col.push(
+                  clampByte((14 + 22 * k) * bright * depthShade),
+                  clampByte((70 + 62 * k) * bright * depthShade),
+                  clampByte((54 + 40 * k) * bright * depthShade)
+                );
+              }
+              kind.push(0);
+            }
+            treeIdx.push(ti);
+            relH.push(0.14 + h * 0.86);
+          }
+
+          for (let i = 0; i < 85; i++) {
+            const h = rng.rand() * 0.08;
+            const r = (1 - h / 0.08) * 0.07;
+            const a = rng.rand() * Math.PI * 2;
+            pos.push(ox + r * Math.cos(a), baseY + 0.22 + th + h, oz + r * Math.sin(a));
+            col.push(clampByte(215 * bright), clampByte(228 * bright), clampByte(245 * bright));
+            kind.push(0);
+            treeIdx.push(ti);
+            relH.push(1.0);
+          }
+          treeRanges.push({ ox, oz, start, end: kind.length });
+        }
+
+        const lampStart = kind.length;
+        for (const [lx, lz] of LAMPS) {
+          for (let i = 0; i < 460; i++) {
+            const h = i / 460;
+            const rad = h < 0.10 ? 0.095 : h < 0.16 ? 0.068 : 0.046;
+            const a = rng.rand() * Math.PI * 2;
+            pos.push(lx + rad * Math.cos(a), BASE_Y - 0.02 + h * 1.32, lz + rad * Math.sin(a));
+            const rim = 84 + Math.sin(a) * 28;
+            col.push(clampByte(rim * 0.9), clampByte(rim * 0.98), clampByte(rim * 1.18));
+            kind.push(0);
+            treeIdx.push(-1);
+            relH.push(0);
+          }
+          for (let i = 0; i < 150; i++) {
+            const t = (rng.rand() - 0.5) * 0.28;
+            const z = (rng.rand() - 0.5) * 0.12;
+            pos.push(lx + t, BASE_Y + 1.24, lz + z);
+            col.push(98, 108, 132);
+            kind.push(0);
+            treeIdx.push(-1);
+            relH.push(0);
+          }
+          for (let i = 0; i < 180; i++) {
+            const h = rng.rand();
+            const r = (1 - h * 0.85) * 0.135;
+            const a = rng.rand() * Math.PI * 2;
+            pos.push(lx + r * Math.cos(a), BASE_Y + 1.46 + h * 0.11, lz + r * Math.sin(a));
+            col.push(110, 120, 146);
+            kind.push(0);
+            treeIdx.push(-1);
+            relH.push(0);
+          }
+          for (let i = 0; i < 220; i++) {
+            const px = (rng.rand() - 0.5) * 0.13;
+            const py = rng.rand() * 0.20;
+            const pz = (rng.rand() - 0.5) * 0.13;
+            pos.push(lx + px, BASE_Y + 1.26 + py, lz + pz);
+            col.push(255, 224, 136);
+            kind.push(2);
+            treeIdx.push(-1);
+            relH.push(0);
+          }
+        }
+
+        return {
+          count: kind.length,
+          pos: new Float32Array(pos),
+          col: new Uint8Array(col),
+          kind: new Uint8Array(kind),
+          treeIdx: new Int8Array(treeIdx),
+          relH: new Float32Array(relH),
+          treeRanges,
+          lampStart,
+        };
+      }
+
+      // -------------------------------------------------- sky stars & snow data --
+      const skyStars = [];
+      for (let i = 0; i < NSKY_STARS; i++) {
+        skyStars.push({
+          u: rng.rand(),
+          v: Math.pow(rng.rand(), 1.25) * 0.66,
+          bright: rng.uniform(0.35, 1.0),
+          phase: rng.uniform(0, Math.PI * 2),
+          speed: rng.uniform(1.0, 2.8),
+          sparkle: rng.rand() < 0.14,
+          tint: rng.rand() < 0.25 ? [255, 232, 185] : [205, 225, 255],
+        });
+      }
+
+      function makeSnow(count, minD, maxD) {
+        const u = new Float32Array(count);
+        const v = new Float32Array(count);
+        const fall = new Float32Array(count);
+        const phase = new Float32Array(count);
+        const size = new Uint8Array(count);
+        const depth = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          const d = rng.uniform(minD, maxD);
+          u[i] = rng.rand();
+          v[i] = rng.rand();
+          fall[i] = 0.042 + 0.095 * d;
+          phase[i] = rng.uniform(0, Math.PI * 2);
+          size[i] = d > 0.72 ? 2 : 1;
+          depth[i] = d;
+        }
+        return { count, u, v, fall, phase, size, depth };
+      }
+
+      const snowBg = makeSnow(NSNOW_BG, 0.35, 0.92);
+      const snowFg = makeSnow(NSNOW_FG, 0.75, 1.15);
+
+      const hero = buildHeroScene();
+      const star = buildStar();
+      const bgForest = buildBackgroundForest();
+
+      // ========================================================================
+      //  CORE!Frisk × Error!Sans — True ASCII Seated Sculpture Buffer (124 × 88)
+      //  Exact "La La / Ok Ok" design & colors, mature slim proportions, truly
+      //  SEATED on the snow (side-seated + cross-legged), rendered with the
+      //  EXACT SAME crisp high-contrast 4×5 ASCII glyphs as the tree & gifts!
+      // ========================================================================
+      const CHAR_W = 124;
+      const CHAR_H = 88;
+      const CHAR_LEN = CHAR_W * CHAR_H;
+      const cR = new Uint8Array(CHAR_LEN);
+      const cG = new Uint8Array(CHAR_LEN);
+      const cB = new Uint8Array(CHAR_LEN);
+      const cMask = new Uint8Array(CHAR_LEN); // 0=empty, 1=ASCII char, 3=snow tuck
+      const cWho = new Uint8Array(CHAR_LEN);  // 0=none, 1=core, 2=error
+      const cNoise = new Float32Array(CHAR_LEN);
+      {
+        const nr = makeRng(1999);
+        for (let i = 0; i < CHAR_LEN; i++) cNoise[i] = nr.uniform(0.90, 1.10);
+      }
+
+      function clearCharBuf() {
+        cMask.fill(0);
+        cWho.fill(0);
+      }
+
+      function cpx(x, y, r, g, b, who = 0, maskVal = 1) {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (ix < 0 || ix >= CHAR_W || iy < 0 || iy >= CHAR_H) return;
+        const i = iy * CHAR_W + ix;
+        cR[i] = r;
+        cG[i] = g;
+        cB[i] = b;
+        cMask[i] = maskVal;
+        if (who) cWho[i] = who;
+      }
+
+      function cBlend(x, y, r, g, b, alpha, who = 0) {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (ix < 0 || ix >= CHAR_W || iy < 0 || iy >= CHAR_H) return;
+        const i = iy * CHAR_W + ix;
+        if (cMask[i] === 0) return;
+        cR[i] = lerp(cR[i], r, alpha) | 0;
+        cG[i] = lerp(cG[i], g, alpha) | 0;
+        cB[i] = lerp(cB[i], b, alpha) | 0;
+        if (who) cWho[i] = who;
+      }
+
+      function cEllipse(cx, cy, rx, ry, col, who = 0, shadeBottom = 0) {
+        const [r, g, b] = col;
+        const x0 = Math.floor(cx - rx);
+        const x1 = Math.ceil(cx + rx);
+        const y0 = Math.floor(cy - ry);
+        const y1 = Math.ceil(cy + ry);
+        for (let y = y0; y <= y1; y++) {
+          const dy = (y - cy) / ry;
+          const s = shadeBottom > 0 && dy > 0 ? 1 - shadeBottom * dy : 1;
+          for (let x = x0; x <= x1; x++) {
+            const dx = (x - cx) / rx;
+            if (dx * dx + dy * dy <= 1.0) {
+              cpx(x, y, (r * s) | 0, (g * s) | 0, (b * s) | 0, who, 1);
+            }
+          }
+        }
+      }
+
+      function cEllipseRing(cx, cy, rx, ry, thick, col, who = 0) {
+        const [r, g, b] = col;
+        const x0 = Math.floor(cx - rx - thick);
+        const x1 = Math.ceil(cx + rx + thick);
+        const y0 = Math.floor(cy - ry - thick);
+        const y1 = Math.ceil(cy + ry + thick);
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const dOut = ((x - cx) / (rx + thick * 0.5)) ** 2 + ((y - cy) / (ry + thick * 0.5)) ** 2;
+            const dIn = ((x - cx) / Math.max(0.5, rx - thick * 0.5)) ** 2 + ((y - cy) / Math.max(0.5, ry - thick * 0.5)) ** 2;
+            if (dOut <= 1.0 && dIn >= 1.0) {
+              cpx(x, y, r, g, b, who, 1);
+            }
+          }
+        }
+      }
+
+      function cPoly(pts, col, who = 0) {
+        const [r, g, b] = col;
+        let minY = CHAR_H, maxY = 0;
+        for (let i = 0; i < pts.length; i++) {
+          if (pts[i][1] < minY) minY = pts[i][1];
+          if (pts[i][1] > maxY) maxY = pts[i][1];
+        }
+        const y0 = Math.max(0, Math.floor(minY));
+        const y1 = Math.min(CHAR_H - 1, Math.ceil(maxY));
+        for (let y = y0; y <= y1; y++) {
+          const xs = [];
+          for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+            const xi = pts[i][0], yi = pts[i][1];
+            const xj = pts[j][0], yj = pts[j][1];
+            if ((yi > y) !== (yj > y)) {
+              xs.push(xi + ((y - yi) * (xj - xi)) / (yj - yi));
+            }
+          }
+          xs.sort((a, b) => a - b);
+          for (let k = 0; k + 1 < xs.length; k += 2) {
+            const xa = Math.max(0, Math.round(xs[k]));
+            const xb = Math.min(CHAR_W - 1, Math.round(xs[k + 1]));
+            for (let x = xa; x <= xb; x++) {
+              cpx(x, y, r, g, b, who, 1);
+            }
+          }
+        }
+      }
+
+      function cRect(x0, y0, w, h, col, who = 0) {
+        const [r, g, b] = col;
+        const xa = Math.round(x0);
+        const xb = Math.round(x0 + w);
+        const ya = Math.round(y0);
+        const yb = Math.round(y0 + h);
+        for (let y = ya; y < yb; y++) {
+          for (let x = xa; x < xb; x++) {
+            cpx(x, y, r, g, b, who, 1);
+          }
+        }
+      }
+
+      function cLine(x0, y0, x1, y1, radius, col, who = 0) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          if (radius <= 0.6) {
+            cpx(lerp(x0, x1, t), lerp(y0, y1, t), col[0], col[1], col[2], who, 1);
+          } else {
+            cEllipse(lerp(x0, x1, t), lerp(y0, y1, t), radius, radius, col, who);
+          }
+        }
+      }
+
+      function applyCharOutlineAndRim() {
+        // Organic ASCII edge shading instead of a harsh black sticker outline:
+        // top edges catch subtle warm starlight; outer edges darken slightly for 3D depth.
+        for (let y = 1; y < CHAR_H - 1; y++) {
+          for (let x = 1; x < CHAR_W - 1; x++) {
+            const i = y * CHAR_W + x;
+            if (cMask[i] !== 1) continue;
+            const n = cNoise[i];
+            let mul = n;
+            const topOpen = cMask[i - CHAR_W] === 0;
+            const sideOpen = cMask[i - 1] === 0 || cMask[i + 1] === 0;
+            const botOpen = cMask[i + CHAR_W] === 0;
+            if (topOpen) mul *= 1.12;
+            else if (botOpen) mul *= 0.80;
+            else if (sideOpen) mul *= 0.88;
+            cR[i] = clampByte(cR[i] * mul);
+            cG[i] = clampByte(cG[i] * mul);
+            cB[i] = clampByte(cB[i] * mul);
+          }
+        }
+      }
+
+      // Luminous ASCII-friendly palettes faithful to the "La La / Ok Ok" reference image
+      const CORE_COL = {
+        hair:       [92, 78, 86],
+        hairDk:     [46, 38, 48],
+        hairHi:     [140, 202, 255],
+        hairHiDot:  [214, 240, 255],
+        skin:       [236, 238, 252],
+        skinShade:  [196, 200, 224],
+        eye:        [10, 8, 16],
+        mouth:      [126, 112, 134],
+        blush:      [130, 186, 250],
+        sweater:    [136, 128, 138],
+        sleeve:     [158, 150, 162],
+        sweaterDk:  [74, 66, 80],
+        sweaterHi:  [184, 178, 192],
+        stripe:     [214, 214, 228],
+        shorts:     [72, 68, 82],
+        sock:       [230, 234, 248],
+        shoe:       [58, 52, 66],
+      };
+
+      const ERR_COL = {
+        skull:      [92, 76, 94],
+        skullRim:   [132, 114, 136],
+        eyeRed:     [246, 56, 66],
+        eyeRedDk:   [192, 34, 46],
+        pupilW:     [255, 248, 250],
+        pupilY:     [255, 220, 72],
+        streak:     [60, 146, 255],
+        streakLt:   [124, 194, 255],
+        blushY:     [255, 222, 78],
+        teeth:      [252, 206, 80],
+        teethDk:    [118, 84, 30],
+        scarf:      [52, 122, 248],
+        scarfLt:    [114, 178, 255],
+        scarfDk:    [28, 72, 176],
+        shirtRed:   [236, 56, 64],
+        jacket:     [56, 52, 66],
+        jacketBlue: [52, 122, 248],
+        trimY:      [252, 204, 74],
+        shorts:     [52, 50, 66],
+        shoe:       [58, 50, 68],
+        shoeRed:    [232, 56, 66],
+      };
+
+      // Draw truly SEATED cross-legged Error!Sans (right) in his exact "Ok Ok" look
+      function drawErrorBack(pose, t) {
+        const cx = pose.errBodyX;
+        const hx = pose.errHeadX;
+        const hy = pose.errHeadY;
+        const by = pose.errBodyY;
+
+        // Cross-legged seated hips & folded knees resting WIDE & LOW on the snow
+        cEllipse(cx - 12, 70.5, 11.5, 6.0, ERR_COL.shorts, 2, 0.25);
+        cEllipse(cx + 12, 70.5, 11.5, 6.0, ERR_COL.shorts, 2, 0.25);
+        cLine(cx - 21, 69, cx - 10, 74, 1.3, ERR_COL.scarf, 2); // blue shorts stripe
+        cLine(cx + 21, 69, cx + 10, 74, 1.3, ERR_COL.scarf, 2);
+        // Shins folded horizontally INWARD in front (unmistakably cross-legged!)
+        cLine(cx - 20, 72.5, cx - 2, 78.0, 3.8, ERR_COL.shorts, 2);
+        cLine(cx + 20, 72.5, cx + 2, 78.0, 3.8, ERR_COL.shorts, 2);
+        // Slippers peeking gently in front of crossed knees
+        cEllipse(cx - 1, 79.0, 5.2, 2.8, ERR_COL.shoe, 2, 0.2);
+        cEllipse(cx + 6, 78.4, 5.2, 2.8, ERR_COL.shoe, 2, 0.2);
+        cRect(cx - 4.2, 77.2, 4.2, 1.4, ERR_COL.shoeRed, 2);
+        cRect(cx + 4.8, 76.6, 4.2, 1.4, ERR_COL.shoeRed, 2);
+
+        // Slim mature torso: open dark jacket + blue left panel + red shirt + yellow wavy trim
+        cPoly([[cx - 13, by + 4], [cx + 13, by + 4], [cx + 14, 67], [cx - 14, 67]], ERR_COL.jacket, 2);
+        cPoly([[cx - 13, by + 4], [cx - 3.5, by + 4], [cx - 4.5, 67], [cx - 14, 67]], ERR_COL.jacketBlue, 2);
+        cRect(cx - 3.5, by + 5, 9.0, 22, ERR_COL.shirtRed, 2);
+        // Wavy vivid YELLOW jacket lining down the right front edge
+        cLine(cx + 6.8, by + 7, cx + 10.6, by + 13, 1.1, ERR_COL.trimY, 2);
+        cLine(cx + 10.6, by + 13, cx + 8.6, by + 19, 1.1, ERR_COL.trimY, 2);
+        cLine(cx + 8.6, by + 19, cx + 11.4, 66, 1.1, ERR_COL.trimY, 2);
+
+        // Right arm resting naturally down onto his crossed right knee (with seam + yellow cuff)
+        cLine(cx + 12.2, by + 9, cx + 16.5, 65, 1.2, ERR_COL.shorts, 2); // inner arm seam shadow
+        cLine(cx + 13.5, by + 8, cx + 21.0, 68.5, 3.6, ERR_COL.jacket, 2);
+        cLine(cx + 19.0, 66.5, cx + 22.8, 66.5, 1.2, ERR_COL.trimY, 2); // cuff accent
+        cEllipse(cx + 21.5, 70.5, 3.0, 2.6, ERR_COL.skull, 2);
+        cpx(cx + 22.6, 71.8, ...ERR_COL.trimY, 2);
+
+        // Left arm meeting CORE!Frisk's hand cleanly between them (with seam + yellow cuff)
+        const lxEnd = lerp(cx - 16.5, pose.handX, pose.hold);
+        const lyEnd = lerp(67.5, pose.handY, pose.hold);
+        cLine(cx - 12.0, by + 8, lxEnd, lyEnd, 3.4, ERR_COL.jacketBlue, 2);
+        cLine(lxEnd - 2.2, lyEnd - 2.2, lxEnd + 1.8, lyEnd - 1.2, 1.1, ERR_COL.trimY, 2);
+        cEllipse(lxEnd, lyEnd, 3.0, 2.7, ERR_COL.skull, 2);
+        cpx(lxEnd - 1.2, lyEnd + 1.2, ...ERR_COL.trimY, 2);
+
+        // Flowing royal-BLUE scarf tail trailing gracefully onto the snow on his right
+        const sw = Math.sin(t * 2.0 + 0.6) * 2.0;
+        cLine(cx + 11, by + 4, cx + 19 + sw * 0.4, by + 17, 3.4, ERR_COL.scarf, 2);
+        cLine(cx + 19 + sw * 0.4, by + 17, cx + 27 + sw, 77, 3.0, ERR_COL.scarf, 2);
+        cLine(cx + 15, by + 10, cx + 24 + sw * 0.7, 74, 0.8, ERR_COL.scarfLt, 2);
+
+        // Soft rounded back wrap of royal-BLUE scarf (NO boxy rectangle!)
+        cEllipse(hx, by + 4.8, 17.5, 7.6, ERR_COL.scarfDk, 2);
+        cEllipse(hx, by + 2.4, 18.2, 6.8, ERR_COL.scarf, 2);
+
+        // Smooth rounded warm charcoal-brown skull (clear glowing ASCII characters!)
+        cEllipse(hx, hy - 1.5, 13.8, 13.0, ERR_COL.skull, 2);
+        cEllipse(hx, hy + 5.6, 12.0, 8.2, ERR_COL.skull, 2);
+        for (let x = Math.round(hx - 7); x <= Math.round(hx + 8); x++) {
+          const dx = (x - hx) / 13.8;
+          if (Math.abs(dx) >= 1) continue;
+          const ry = Math.round(hy - 1.5 - 13.0 * Math.sqrt(1 - dx * dx) + 1.2);
+          cpx(x, ry, ...ERR_COL.skullRim, 2);
+          cpx(x, ry + 1, ...ERR_COL.skullRim, 2);
+        }
+
+        // Soft curved front drape of royal-BLUE scarf hugging below his yellow teeth
+        const tuck = pose.errTuck * 2.2;
+        cEllipse(hx, by + 0.4 - tuck, 16.8, 5.2, ERR_COL.scarf, 2);
+        cEllipse(hx, by + 3.8 - tuck * 0.4, 14.5, 4.4, ERR_COL.scarf, 2);
+        cLine(hx - 12, by - 3.0 - tuck, hx + 12, by - 3.6 - tuck, 0.9, ERR_COL.scarfLt, 2);
+        cLine(hx - 10, by + 1.8 - tuck * 0.5, hx + 10, by + 1.0 - tuck * 0.5, 0.75, ERR_COL.scarfDk, 2);
+
+        // Crisp rounded golden-YELLOW teeth peeking cleanly right above the blue scarf
+        if (pose.errTuck < 0.8) {
+          const my = hy + 9.2;
+          cEllipse(hx - 0.5, my + 0.8, 5.4, 2.2, ERR_COL.teeth, 2);
+          cRect(hx - 6.0, my + 1.8, 11.4, 1.8, ERR_COL.scarf, 2);
+          cLine(hx - 2.0, my - 1.2, hx - 2.0, my + 1.6, 0.5, ERR_COL.teethDk, 2);
+          cLine(hx + 1.2, my - 1.2, hx + 1.2, my + 1.6, 0.5, ERR_COL.teethDk, 2);
+        }
+
+        // BIG CLEAR half-lidded vivid RED sclera eyes (unmistakably Error!Sans!)
+        const lEx = hx - 5.2;
+        const rEx = hx + 5.2;
+        const eyeY = hy + 1.2;
+        const eyeRy = pose.errBlink ? 0.9 : pose.errWide ? 4.2 : 3.5;
+
+        cEllipse(lEx, eyeY, 4.6, eyeRy, ERR_COL.eyeRedDk, 2);
+        cEllipse(rEx, eyeY, 4.6, eyeRy, ERR_COL.eyeRedDk, 2);
+        cEllipse(lEx, eyeY + 0.2, 4.0, Math.max(0.7, eyeRy - 0.6), ERR_COL.eyeRed, 2);
+        cEllipse(rEx, eyeY + 0.2, 4.0, Math.max(0.7, eyeRy - 0.6), ERR_COL.eyeRed, 2);
+
+        // Subtle grumpy-shy angled upper eyelids
+        if (!pose.errBlink && !pose.errWide) {
+          const drop = pose.errSoft ? 0.6 : 1.3;
+          cPoly([[lEx - 5.0, eyeY - 4.0], [lEx + 5.0, eyeY - 4.0], [lEx + 4.8, eyeY - 1.6 + drop], [lEx - 4.8, eyeY - 2.4 + drop]], ERR_COL.skull, 2);
+          cPoly([[rEx - 5.0, eyeY - 4.0], [rEx + 5.0, eyeY - 4.0], [rEx + 4.8, eyeY - 2.4 + drop], [rEx - 4.8, eyeY - 1.6 + drop]], ERR_COL.skull, 2);
+        }
+
+        // Sharp asymmetrical pupils: LEFT white oval, RIGHT yellow ring!
+        if (!pose.errBlink) {
+          const pxOff = pose.errLookX * 1.4;
+          const pyOff = pose.errLookY * 0.9;
+          cEllipse(lEx + 1.0 + pxOff * 0.7, eyeY + 1.0 + pyOff * 0.6, 1.5, 1.5, ERR_COL.pupilW, 2);
+          cEllipse(rEx + 0.8 + pxOff * 0.7, eyeY + 0.9 + pyOff * 0.6, 1.8, 1.8, ERR_COL.pupilY, 2);
+          cpx(rEx + 0.8 + pxOff * 0.7, eyeY + 0.9 + pyOff * 0.6, ...ERR_COL.eyeRed, 2);
+        }
+
+        // 3 separated crisp vertical BRIGHT-BLUE tear/glitch streaks under BOTH eyes
+        const stCols = [ERR_COL.streak, ERR_COL.streakLt, ERR_COL.streak];
+        for (let i = 0; i < 3; i++) {
+          const sxL = lEx - 2.4 + i * 2.2;
+          const sxR = rEx - 2.4 + i * 2.2;
+          const len = i === 1 ? 6.2 : 4.8;
+          cRect(sxL, eyeY + 3.2, 1.15, len, stCols[i], 2);
+          cRect(sxR, eyeY + 3.2, 1.15, len, stCols[i], 2);
+        }
+
+        // (Yellow blush dashes removed as requested)
+      }
+
+      // Draw truly SEATED side-tucked CORE!Frisk (left) in their exact "La La" look
+      function drawCoreFrisk(pose) {
+        const cx = pose.coreBodyX;
+        const hx = pose.coreHeadX;
+        const hy = pose.coreHeadY;
+        const by = pose.coreBodyY;
+
+        // Exact relaxed forward-angled seated legs matching the user's reference image!
+        // Dark grey shorts
+        cPoly([[cx - 13.0, 61], [cx + 13.0, 61], [cx + 13.5, 68.5], [cx + 0.5, 69.0], [cx, 65.5], [cx - 0.5, 69.0], [cx - 13.5, 68.5]], CORE_COL.shorts, 1);
+
+        // Left pale leg angled slightly outward-left + cute diagonal band-aid on knee!
+        cLine(cx - 7.0, 68.5, cx - 10.2, 76.0, 3.6, CORE_COL.skin, 1);
+        cLine(cx - 12.0, 72.0, cx - 6.8, 73.2, 1.15, [206, 194, 174], 1); // band-aid
+        cpx(cx - 9.4, 72.6, 148, 136, 118, 1, 1);
+
+        // Right pale leg angled slightly straight/forward
+        cLine(cx + 6.4, 68.5, cx + 6.8, 76.0, 3.6, CORE_COL.skin, 1);
+
+        // Cuffed warm grey-brown winter socks & boots resting naturally forward on the snow
+        cRect(cx - 14.6, 75.0, 8.6, 2.8, [164, 156, 150], 1); // left ribbed cuff
+        cRect(cx + 2.6,  75.0, 8.6, 2.8, [164, 156, 150], 1); // right ribbed cuff
+        cEllipse(cx - 10.8, 79.0, 4.8, 2.2, [104, 94, 88], 1, 0.2); // left boot
+        cEllipse(cx + 7.2,  79.0, 4.8, 2.2, [104, 94, 88], 1, 0.2); // right boot
+
+        // Cozy grey-brown turtleneck sweater (gentle side shading, NO dark gash!)
+        cPoly([[cx - 12.2, by + 3.5], [cx + 12.2, by + 3.5], [cx + 13.6, 62], [cx - 13.6, 62]], CORE_COL.sweater, 1);
+        cPoly([[cx - 12.2, by + 3.5], [cx - 8.2, by + 3.5], [cx - 9.4, 62], [cx - 13.6, 62]], [116, 108, 120], 1);
+
+        // TWO crisp signature light-grey horizontal stripes across chest
+        cRect(cx - 10.5, by + 12.0, 21.0, 2.3, CORE_COL.stripe, 1);
+        cRect(cx - 11.0, by + 16.8, 22.0, 2.3, CORE_COL.stripe, 1);
+
+        // Cozy high ribbed turtleneck collar rising right up under the chin!
+        const colX = cx * 0.45 + hx * 0.55;
+        cEllipse(colX, by + 1.4, 8.6, 4.4, CORE_COL.sweaterHi, 1);
+        cLine(colX - 4.6, by + 3.6, colX, by + 5.0, 0.6, CORE_COL.sweaterDk, 1);
+        cLine(colX, by + 5.0, colX + 4.6, by + 3.6, 0.6, CORE_COL.sweaterDk, 1);
+
+        // Arms: ALWAYS clearly separated from sweater torso via inner dark seam shadow,
+        // lighter sleeve tone, and crisp ribbed cuff bands right above the pale white hands!
+        const clasp = Math.max(0, 1 - pose.hold - pose.scarfReach);
+        if (pose.scarfReach > 0.08) {
+          // Left sleeve resting softly inward on lap
+          cLine(cx - 11.2, by + 8, cx - 6.8, by + 20, 1.0, CORE_COL.sweaterDk, 1);
+          cLine(cx - 12.5, by + 7, cx - 7.5, by + 20, 3.1, CORE_COL.sleeve, 1);
+          cEllipse(cx - 6.8, by + 19.6, 3.0, 1.3, CORE_COL.sweaterHi, 1); // cuff
+          cEllipse(cx - 5.2, by + 21.8, 3.0, 2.6, CORE_COL.skin, 1);
+          // Right sleeve reaching clearly up to adjust Error's blue scarf
+          const tx = lerp(pose.handX, pose.errHeadX - 10, pose.scarfReach);
+          const ty = lerp(pose.handY, pose.errBodyY + 1.5, pose.scarfReach);
+          cLine(cx + 11.0, by + 7, tx, ty, 3.1, CORE_COL.sleeve, 1);
+          cEllipse(lerp(cx + 11.0, tx, 0.85), lerp(by + 7, ty, 0.85), 2.8, 1.5, CORE_COL.sweaterHi, 1);
+          cEllipse(tx, ty, 3.0, 2.6, CORE_COL.skin, 1);
+        } else if (clasp > 0.45) {
+          // Exact sweet "La La" clasped hands clearly visible over sweater!
+          cLine(cx - 11.0, by + 8, cx - 5.2, by + 21.5, 1.1, CORE_COL.sweaterDk, 1);
+          cLine(cx + 11.0, by + 8, cx + 5.2, by + 21.5, 1.1, CORE_COL.sweaterDk, 1);
+          cLine(cx - 13.0, by + 7, cx - 5.2, by + 21.8, 3.2, CORE_COL.sleeve, 1);
+          cLine(cx + 13.0, by + 7, cx + 5.2, by + 21.8, 3.2, CORE_COL.sleeve, 1);
+          // Crisp ribbed cuff bands framing both clasped hands
+          cEllipse(cx - 4.8, by + 21.4, 2.8, 1.8, CORE_COL.sweaterHi, 1);
+          cEllipse(cx + 4.8, by + 21.4, 2.8, 1.8, CORE_COL.sweaterHi, 1);
+          cEllipse(cx - 2.0, by + 22.0, 3.4, 2.8, CORE_COL.skin, 1);
+          cEllipse(cx + 2.0, by + 22.0, 3.4, 2.8, CORE_COL.skin, 1);
+        } else {
+          // Left sleeve down to side, right sleeve clearly reaching across to hold Error's hand!
+          cLine(cx - 11.8, by + 8, cx - 14.2, 63, 1.1, CORE_COL.sweaterDk, 1);
+          cLine(cx - 13.6, by + 7, cx - 16.5, 64, 3.2, CORE_COL.sleeve, 1);
+          cEllipse(cx - 16.5, 64.2, 3.2, 1.5, CORE_COL.sweaterHi, 1);
+          cEllipse(cx - 16.8, 67.0, 3.0, 2.6, CORE_COL.skin, 1);
+
+          const rxEnd = lerp(cx + 13.5, pose.handX, pose.hold);
+          const ryEnd = lerp(65, pose.handY, pose.hold);
+          cLine(cx + 11.2, by + 8, lerp(cx + 11.2, rxEnd, 0.72), lerp(by + 8, ryEnd, 0.72) + 1.5, 1.1, CORE_COL.sweaterDk, 1);
+          cLine(cx + 12.6, by + 7, rxEnd, ryEnd, 3.2, CORE_COL.sleeve, 1);
+          cEllipse(lerp(cx + 12.6, rxEnd, 0.8), lerp(by + 7, ryEnd, 0.8), 2.8, 1.6, CORE_COL.sweaterHi, 1);
+          cEllipse(rxEnd, ryEnd, 3.1, 2.7, CORE_COL.skin, 1);
+        }
+
+        // Smooth thick warm charcoal-brown bob hair — BACK layer framing cheeks softly
+        cEllipse(hx, hy - 1.2, 15.6, 12.8, CORE_COL.hairDk, 1);
+        cEllipse(hx - 12.2, hy + 4.0, 3.8, 6.8, CORE_COL.hairDk, 1);
+        cEllipse(hx + 12.2, hy + 4.0, 3.8, 6.8, CORE_COL.hairDk, 1);
+
+        // Cute wide soft marshmallow face sitting RIGHT on the cozy turtleneck (NO skinny neck!)
+        cEllipse(hx, hy + 1.0, 11.2, 8.0, CORE_COL.skin, 1);
+        cEllipse(hx, hy + 4.2, 9.6, 4.6, CORE_COL.skin, 1);
+
+        // Smooth curved bob bangs with gentle soft center dip (matches the cute reference art!)
+        cEllipse(hx, hy - 6.0, 14.2, 6.2, CORE_COL.hair, 1);
+        cEllipse(hx - 12.0, hy + 2.2, 2.8, 7.2, CORE_COL.hair, 1);
+        cEllipse(hx + 12.0, hy + 2.2, 2.8, 7.2, CORE_COL.hair, 1);
+        // Gentle rounded fringe swoop (NO sharp harsh triangles!)
+        cEllipse(hx - 5.8, hy - 3.6, 5.2, 2.6, CORE_COL.hair, 1);
+        cEllipse(hx + 5.8, hy - 3.6, 5.2, 2.6, CORE_COL.hair, 1);
+        cEllipse(hx, hy - 2.8, 2.6, 2.0, CORE_COL.hair, 1);
+
+        // Clear 4 crisp LIGHT-BLUE dot highlights across upper-left bob curve
+        cRect(hx - 8.8, hy - 8.2, 2.8, 1.6, CORE_COL.hairHiDot, 1);
+        cRect(hx - 5.0, hy - 7.4, 2.2, 1.3, CORE_COL.hairHi, 1);
+        cRect(hx - 1.6, hy - 6.9, 1.6, 1.1, CORE_COL.hairHiDot, 1);
+        cpx(hx + 1.2, hy - 6.5, ...CORE_COL.hairHi, 1);
+
+        // BIG adorable hollow pitch-black void eyes tucked right under the curved bangs!
+        const eyeY = hy + 1.4 + pose.coreLookY * 0.55;
+        const lEx = hx - 4.7 + pose.coreLookX * 0.45;
+        const rEx = hx + 4.5 + pose.coreLookX * 0.45;
+        const eyeRy = pose.coreHappyEyes ? 2.8 : 3.6;
+        cEllipse(lEx, eyeY, 3.45, eyeRy, CORE_COL.eye, 1);
+        cEllipse(rEx, eyeY, 3.45, eyeRy, CORE_COL.eye, 1);
+
+        // (Blue blush dashes removed as requested)
+
+        // Cute tiny happy D-shaped smile resting warmly in the middle of the soft cheeks!
+        const mY = hy + 6.4;
+        cEllipse(hx, mY + 0.5, 2.3, 1.0, [248, 248, 255], 1);
+        cLine(hx - 2.3, mY - 0.1, hx + 2.3, mY - 0.1, 0.5, [76, 62, 82], 1);
+        cLine(hx - 1.7, mY + 1.2, hx + 1.7, mY + 1.2, 0.45, [96, 80, 102], 1);
+      }
+
+      // No flat hard snow pancakes — let them settle straight into the real ASCII snow disc!
+      function drawSnowTuck() {
+        // Subtle scattered single snow flecks tucked lightly at very bottom edge of boots
+        const flecks = [
+          [26, 79], [34, 80], [42, 79], [68, 80], [78, 79], [90, 80], [104, 78],
+        ];
+        for (const [fx, fy] of flecks) {
+          cpx(fx, fy, 198, 214, 232, 0, 1);
+        }
+      }
+
+      function getCharacterPose(t, boostTime) {
+        const cycle = t % 18.0;
+        const hold = smoothstep(3.2, 4.4, cycle) * (1 - smoothstep(16.8, 17.8, cycle));
+        const scarfReach = smoothstep(7.2, 8.1, cycle) * (1 - smoothstep(10.2, 11.1, cycle));
+        const cuddle = smoothstep(11.0, 12.4, cycle) * (1 - smoothstep(15.2, 16.4, cycle));
+        const stargaze = smoothstep(15.2, 16.0, cycle) * (1 - smoothstep(17.3, 17.9, cycle));
+        const startle = smoothstep(8.0, 8.4, cycle) * (1 - smoothstep(9.2, 10.0, cycle));
+        const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0;
+
+        const coreBob = Math.sin(t * 2.0) * 0.55;
+        const errBob = Math.sin(t * 2.0 + 1.2) * 0.5;
+
+        const coreBodyX = lerp(40.0, 44.0, Math.max(hold * 0.5, cuddle));
+        const errBodyX = lerp(82.0, 78.0, Math.max(hold * 0.5, cuddle));
+
+        const coreHeadX = coreBodyX + lerp(0.5, 5.2, cuddle) + Math.sin(t * 1.4) * 0.35 * (1 - cuddle);
+        const coreHeadY = 27.6 + coreBob + lerp(0, 1.4, cuddle);
+        const coreBodyY = 36.5 + coreBob;
+
+        const errHeadX = errBodyX + lerp(0.0, -2.0, cuddle);
+        const errHeadY = 24.5 + errBob + startle * -1.4;
+        const errBodyY = 38.0 + errBob;
+
+        const handX = (coreBodyX + errBodyX) * 0.5;
+        const handY = 58.0 + (coreBob + errBob) * 0.4;
+
+        let coreLookX = 0.5;
+        let coreLookY = 0;
+        let errLookX = 0.7;
+        let errLookY = 0;
+
+        if (hold > 0.2 && cuddle < 0.3 && stargaze < 0.3) errLookX = lerp(0.7, -1.0, hold);
+        if (scarfReach > 0.2) { errLookX = -1.0; errLookY = 0; }
+        if (cuddle > 0.2) { coreLookX = 0.8; errLookX = -1.0; }
+        if (stargaze > 0.2) { coreLookX = 0; coreLookY = -1.2; errLookX = 0; errLookY = -1.2; }
+
+        const errBlink = (t % 4.5) > 4.34;
+        const errWide = startle > 0.35 || clickBoost > 0.55;
+        const errSoft = cuddle > 0.4 || stargaze > 0.4;
+        const errBlush = Math.max(clickBoost, startle, cuddle * 0.96, hold * 0.55);
+        const errTuck = Math.max(startle * 0.78, clickBoost * 0.55);
+        const glitchLevel = Math.max(
+          startle * 0.85,
+          clickBoost * 1.0,
+          (t % 7.2 > 7.02 && cuddle < 0.2) ? 0.48 : 0
+        );
+
+        return {
+          cycle, hold, scarfReach, cuddle, stargaze,
+          coreBodyX, coreBodyY, coreHeadX, coreHeadY,
+          errBodyX, errBodyY, errHeadX, errHeadY,
+          handX, handY,
+          coreLookX, coreLookY,
+          coreHappyEyes: cuddle > 0.45,
+          coreBlush: Math.max(cuddle * 0.9, scarfReach * 0.65, clickBoost * 0.88),
+          coreSmile: Math.max(0.5, hold, cuddle, stargaze * 0.8, clickBoost),
+          errLookX, errLookY, errBlink, errWide, errSoft, errBlush, errTuck,
+          errX: errHeadX,
+          glitchLevel, clickBoost,
+        };
+      }
+
+      // Floating cute hearts & cold breath puffs
+      const floatingFx = [];
+      let lastHeartSpawn = -10;
+      let lastBreathSpawn = -10;
+
+      // ------------------------------------------------- dynamic canvas & state --
+      const sceneCanvas = document.getElementById("scene");
+      const sctx = sceneCanvas.getContext("2d", { alpha: false });
+      const overlayCanvas = document.getElementById("overlay");
+      const octx = overlayCanvas.getContext("2d");
+
+      let W = 0;
+      let COLS = 0;
+      let NCELLS = 0;
+      let HALF_W = 0;
+      let HALF_H = 0;
+      let FOCAL = 2500;
+      let vw = 1280;
+      let vh = 720;
+      let dpr = 1;
+
+      let imageData = null;
+      let pixels = null;
+      let pixels32 = null;
+      let cellZ = null;
+      let cellGid = null;
+      let cellR = null;
+      let cellG = null;
+      let cellB = null;
+      let cellMode = null; // 0=sky, 1=opaque ASCII, 2=soft sky blend, 3=crisp character ASCII
+      let skyR = null;
+      let skyG = null;
+      let skyB = null;
+      let sky32 = null;
+      let hillFar = null;
+      let hillNear = null;
+      let hillNoise = null;
+      let hillGlyph = null;
+      let moonCells = [];
+      let glowSources = [];
+
+      // Screen-space bounding box of seated pair (used for click easter egg + FX)
+      let charBox = { x: 0, y: 0, w: 0, h: 0, cellScale: 1 };
+
+      function buildBackdropTables() {
+        const scaleR = H_ACTUAL / 805;
+        skyR = new Uint8Array(H_ACTUAL);
+        skyG = new Uint8Array(H_ACTUAL);
+        skyB = new Uint8Array(H_ACTUAL);
+        sky32 = new Uint32Array(H_ACTUAL);
+        for (let y = 0; y < H_ACTUAL; y++) {
+          const v = y / H_ACTUAL;
+          let r, g, b;
+          if (v < 0.68) {
+            const k = v / 0.68;
+            r = lerp(2, 12, k * k);
+            g = lerp(5, 22, k * k);
+            b = lerp(14, 46, k);
+          } else {
+            const k = (v - 0.68) / 0.32;
+            r = lerp(12, 5, k);
+            g = lerp(22, 11, k);
+            b = lerp(46, 24, k);
+          }
+          skyR[y] = r | 0;
+          skyG[y] = g | 0;
+          skyB[y] = b | 0;
+          sky32[y] = packRGB(skyR[y], skyG[y], skyB[y]);
+        }
+
+        hillFar = new Int16Array(COLS);
+        hillNear = new Int16Array(COLS);
+        for (let rx = 0; rx < COLS; rx++) {
+          const u = (rx / COLS) * 2 - 1;
+          const valley = Math.min(1, Math.abs(u) * 1.15);
+          const farV =
+            0.66 -
+            0.055 * valley +
+            0.032 * Math.sin(u * 3.1 + 0.5) +
+            0.014 * Math.sin(u * 7.2 - 1.0);
+          const nearV =
+            0.735 -
+            0.022 * valley +
+            0.022 * Math.sin(u * 2.4 - 0.7) +
+            0.01 * Math.cos(u * 5.8 + 0.4);
+          hillFar[rx] = Math.floor(farV * ROWS);
+          hillNear[rx] = Math.floor(nearV * ROWS);
+        }
+
+        const hrng = makeRng(2026);
+        hillNoise = new Float32Array(NCELLS);
+        hillGlyph = new Int8Array(NCELLS);
+        for (let i = 0; i < NCELLS; i++) {
+          hillNoise[i] = hrng.rand();
+          hillGlyph[i] = (hrng.rand() * 10) | 0;
+        }
+
+        moonCells = [];
+        const ar = W / H_ACTUAL;
+        const mx = Math.floor(W * (ar > 1.35 ? 0.72 : ar > 0.9 ? 0.76 : 0.80));
+        const my = Math.floor(H_ACTUAL * (ar < 0.9 ? 0.14 : 0.16));
+        const compact = ar < 0.9;
+        const outerR = (compact ? 28 : 34) * scaleR;
+        const innerR = (compact ? 24 : 29) * scaleR;
+        const offX = (compact ? -11 : -14) * scaleR;
+        const offY = (compact ? -6 : -8) * scaleR;
+        const minCx = Math.max(0, Math.floor((mx - outerR - 4) / CW));
+        const maxCx = Math.min(COLS - 1, Math.ceil((mx + outerR + 4) / CW));
+        const minCy = Math.max(0, Math.floor((my - outerR - 4) / CH));
+        const maxCy = Math.min(ROWS - 1, Math.ceil((my + outerR + 4) / CH));
+        for (let ry = minCy; ry <= maxCy; ry++) {
+          for (let rx = minCx; rx <= maxCx; rx++) {
+            const px = rx * CW + CW * 0.5;
+            const py = ry * CH + CH * 0.5;
+            const dOut = Math.hypot(px - mx, py - my);
+            const dIn = Math.hypot(px - (mx + offX), py - (my + offY));
+            if (dOut <= outerR && dIn >= innerR) {
+              const edge = Math.min(1, (dIn - innerR) / (7 * scaleR));
+              const shade = 0.72 + 0.28 * edge;
+              moonCells.push({
+                cell: ry * COLS + rx,
+                r: clampByte(242 * shade),
+                g: clampByte(236 * shade),
+                b: clampByte(198 * shade),
+                gid: (rx * 7 + ry * 3) % 10,
+              });
+            }
+          }
+        }
+
+        glowSources = [];
+        glowSources.push({ x: mx, y: my, radius: 130 * scaleR, r: 170, g: 190, b: 235, intensity: 0.22 });
+
+        const sty = star.cy * COS_TILT;
+        const stz = star.cy * SIN_TILT;
+        const sk = FOCAL / (CAM_DIST - stz);
+        glowSources.push({
+          x: HALF_W,
+          y: HALF_H - sty * sk,
+          radius: 98 * scaleR,
+          r: 255,
+          g: 210,
+          b: 95,
+          intensity: 0.3,
+          kind: "star",
+        });
+
+        for (const [lx, lz] of LAMPS) {
+          const ly = BASE_Y + 1.36;
+          const ty = ly * COS_TILT - lz * SIN_TILT;
+          const tz = ly * SIN_TILT + lz * COS_TILT;
+          const k = FOCAL / (CAM_DIST - tz);
+          const sx = HALF_W + lx * k;
+          const sy = HALF_H - ty * k;
+          if (sx > -140 * scaleR && sx < W + 140 * scaleR) {
+            glowSources.push({
+              x: sx,
+              y: sy,
+              radius: 92 * scaleR,
+              r: 255,
+              g: 192,
+              b: 92,
+              intensity: 0.28,
+              kind: "lamp",
+            });
+            const gy = BASE_Y - 0.02;
+            const gty = gy * COS_TILT - lz * SIN_TILT;
+            const gtz = gy * SIN_TILT + lz * COS_TILT;
+            const gk = FOCAL / (CAM_DIST - gtz);
+            glowSources.push({
+              x: HALF_W + lx * gk,
+              y: HALF_H - gty * gk,
+              radius: 74 * scaleR,
+              r: 255,
+              g: 185,
+              b: 88,
+              intensity: 0.16,
+              kind: "pool",
+            });
+          }
+        }
+      }
+
+      function resize() {
+        vw = Math.max(320, window.innerWidth);
+        vh = Math.max(320, window.innerHeight);
+        dpr = Math.min(2, window.devicePixelRatio || 1);
+
+        overlayCanvas.width = Math.round(vw * dpr);
+        overlayCanvas.height = Math.round(vh * dpr);
+
+        ROWS = vw < 640 ? 150 : 200;
+        H_ACTUAL = ROWS * CH;
+        const scaleR = H_ACTUAL / 805;
+
+        const aspect = Math.max(0.46, Math.min(3.0, vw / vh));
+        const nextCols = Math.max(90, Math.round((H_ACTUAL * aspect) / CW));
+
+        COLS = nextCols;
+        W = COLS * CW;
+        NCELLS = COLS * ROWS;
+        HALF_W = W / 2;
+
+        const baseFocal = (2250.0 * H_ACTUAL) / 900;
+        const fitScale = Math.max(0.54, Math.min(1.0, W / (840 * scaleR)));
+        FOCAL = baseFocal * fitScale;
+        HALF_H = aspect < 0.85 ? H_ACTUAL * 0.48 : H_ACTUAL * 0.5;
+
+        sceneCanvas.width = W;
+        sceneCanvas.height = H_ACTUAL;
+
+        imageData = sctx.createImageData(W, H_ACTUAL);
+        pixels = imageData.data;
+        pixels32 = new Uint32Array(pixels.buffer);
+        for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+
+        cellZ = new Float32Array(NCELLS);
+        cellGid = new Int8Array(NCELLS);
+        cellR = new Uint8Array(NCELLS);
+        cellG = new Uint8Array(NCELLS);
+        cellB = new Uint8Array(NCELLS);
+        cellMode = new Uint8Array(NCELLS);
+
+        buildBackdropTables();
+      }
+
+      resize();
+      window.addEventListener("resize", () => {
+        resize();
+        render(state.t, 0);
+      });
+
+      // Stamp CORE!Frisk × Error!Sans directly into the scene's 4×5 ASCII cell buffer!
+      function stampCharactersIntoGrid(t, pose) {
+        const charFade = smoothstep(0.6, 1.3, t);
+        if (charFade <= 0.01) return;
+
+        clearCharBuf();
+        drawErrorBack(pose, t);
+        drawCoreFrisk(pose);
+        applyCharOutlineAndRim();
+        drawSnowTuck();
+
+        // Position seated firmly on the front snowy clearing under the tree trunk
+        const worldZ = 0.76;
+        const worldY = BASE_Y - 0.02;
+        const ty = worldY * COS_TILT - worldZ * SIN_TILT;
+        const tz = worldY * SIN_TILT + worldZ * COS_TILT;
+        const k = FOCAL / (CAM_DIST - tz);
+        const anchorCellX = Math.floor(HALF_W / CW);
+        const anchorCellY = Math.min(ROWS - 12, Math.floor((HALF_H - ty * k) / CH));
+
+        // Crisp 1:1 ASCII mapping on desktop/laptop (ZERO resampling blur!)
+        // Scales down gracefully only on narrow portrait phones.
+        const isPortrait = COLS < 165;
+        const aspectComp = 1.18;
+        const cellScale = isPortrait
+          ? Math.min(0.68, (COLS * 0.88) / (CHAR_W * aspectComp))
+          : 1.0;
+
+        const outW = Math.round(CHAR_W * cellScale * aspectComp);
+        const outH = Math.round(CHAR_H * cellScale);
+        const startX = Math.round(anchorCellX - outW * 0.5);
+        const startY = Math.round(anchorCellY - outH * (80 / CHAR_H));
+
+        // Update screen-space hitbox & anchor for floating hearts / speech bubbles
+        const pxPerCol = (vw / W) * CW;
+        const pxPerRow = (vh / H_ACTUAL) * CH;
+        charBox = {
+          x: startX * pxPerCol,
+          y: startY * pxPerRow,
+          w: outW * pxPerCol,
+          h: outH * pxPerRow,
+          cellScale,
+          startX,
+          startY,
+          outW,
+          outH,
+          pxPerCol,
+          pxPerRow,
+        };
+
+        // 1) Soft feathery contact shadows tucked naturally beneath each seated character
+        const shadows = [
+          { cx: startX + Math.round((pose.coreBodyX / CHAR_W) * outW), cy: startY + Math.round(outH * (80 / CHAR_H)), rx: outW * 0.24, ry: Math.max(2.6, outH * 0.055) },
+          { cx: startX + Math.round((pose.errBodyX / CHAR_W) * outW),  cy: startY + Math.round(outH * (80 / CHAR_H)), rx: outW * 0.26, ry: Math.max(2.6, outH * 0.058) },
+        ];
+        for (const sh of shadows) {
+          for (let ry = Math.floor(sh.cy - sh.ry); ry <= Math.ceil(sh.cy + sh.ry); ry++) {
+            if (ry < 0 || ry >= ROWS) continue;
+            for (let rx = Math.floor(sh.cx - sh.rx); rx <= Math.ceil(sh.cx + sh.rx); rx++) {
+              if (rx < 0 || rx >= COLS) continue;
+              const dx = (rx - sh.cx) / sh.rx;
+              const dy = (ry - sh.cy) / sh.ry;
+              const d2 = dx * dx + dy * dy;
+              if (d2 <= 1.0) {
+                const cell = ry * COLS + rx;
+                if (cellMode[cell] !== 0) {
+                  const soft = (1 - d2) * (1 - d2);
+                  const darken = 1 - 0.36 * soft * charFade;
+                  cellR[cell] = (cellR[cell] * darken * 0.92) | 0;
+                  cellG[cell] = (cellG[cell] * darken * 0.95) | 0;
+                  cellB[cell] = Math.min(255, (cellB[cell] * darken * 1.04) | 0);
+                }
+              }
+            }
+          }
+        }
+
+        // 2) Stamp character cells using the EXACT SAME high-contrast Mode 1 ASCII glyphs as the tree!
+        const glitchActive = pose.glitchLevel > 0.22;
+        const sliceRow = Math.floor(((t * 31) % 52) + 10);
+        const sliceShift = glitchActive
+          ? Math.round((Math.sin(t * 88) > 0 ? 1 : -1) * pose.glitchLevel * 3.5)
+          : 0;
+
+        for (let oy = 0; oy < outH; oy++) {
+          const ry = startY + oy;
+          if (ry < 0 || ry >= ROWS) continue;
+          const sy = Math.min(CHAR_H - 1, Math.floor((oy / outH) * CHAR_H));
+
+          for (let ox = 0; ox < outW; ox++) {
+            const sx = Math.min(CHAR_W - 1, Math.floor((ox / outW) * CHAR_W));
+            const sIdx = sy * CHAR_W + sx;
+            const mk = cMask[sIdx];
+            if (mk === 0) continue;
+
+            // Horizontal glitch slice shift only on Error!Sans
+            let rx = startX + ox;
+            if (
+              glitchActive &&
+              cWho[sIdx] === 2 &&
+              sy >= sliceRow &&
+              sy < sliceRow + 4
+            ) {
+              rx += sliceShift;
+            }
+            if (rx < 0 || rx >= COLS) continue;
+
+            const cell = ry * COLS + rx;
+            const rr = cR[sIdx];
+            const gg = cG[sIdx];
+            const bb = cB[sIdx];
+            // True ASCII luminance mapping: denser glyphs (@#$) on brights, lighter (*+=) on darks
+            const lum = (rr * 3 + gg * 4 + bb) >> 3;
+            const denseGid = lum > 190 ? [0, 2, 3, 9][(ry * 3 + rx) & 3]
+                           : lum > 130 ? [2, 3, 4, 5][(ry * 5 + rx) & 3]
+                           : lum > 70  ? [1, 5, 6, 8][(ry * 7 + rx) & 3]
+                           : [6, 7, 8, 1][(ry + rx * 3) & 3];
+
+            cellZ[cell] = 2.6;
+            cellGid[cell] = denseGid;
+
+            if (charFade >= 0.99) {
+              cellR[cell] = rr;
+              cellG[cell] = gg;
+              cellB[cell] = bb;
+            } else {
+              cellR[cell] = lerp(cellR[cell], rr, charFade) | 0;
+              cellG[cell] = lerp(cellG[cell], gg, charFade) | 0;
+              cellB[cell] = lerp(cellB[cell], bb, charFade) | 0;
+            }
+            // Pure Mode 1 (exact same crisp ASCII fg=100%, bg=30% as tree, gifts, lamps & snow!)
+            cellMode[cell] = 1;
+          }
+        }
+
+        // 3) Subtle authentic ASCII glitch sparks around Error!Sans during glitch bursts
+        if (glitchActive) {
+          const gCols = [
+            [255, 46, 68],
+            [46, 138, 255],
+            [255, 220, 72],
+          ];
+          const errCenterX = startX + Math.round((pose.errX / CHAR_W) * outW);
+          for (let g = 0; g < 6; g++) {
+            const seed = Math.floor(t * 14) * 37 + g * 19;
+            const fx = Math.abs((Math.sin(seed * 12.9898) * 43758.5453) % 1);
+            const fy = Math.abs((Math.sin(seed * 78.233) * 43758.5453) % 1);
+            const gx = errCenterX + Math.round((fx - 0.35) * outW * 0.42);
+            const gy = startY + Math.round((0.12 + fy * 0.56) * outH);
+            const gc = gCols[g % 3];
+            for (let dx = 0; dx < 2; dx++) {
+              const rx = gx + dx;
+              if (rx < 0 || rx >= COLS || gy < 0 || gy >= ROWS) continue;
+              const cell = gy * COLS + rx;
+              cellR[cell] = gc[0];
+              cellG[cell] = gc[1];
+              cellB[cell] = gc[2];
+              cellGid[cell] = (seed + dx) % 10;
+              cellMode[cell] = 1;
+            }
+          }
+        }
+      }
+
+      // ----------------------------------------------------------- render scene --
+      function renderAsciiScene(t, pose) {
+        cellZ.fill(-1e9);
+        cellGid.fill(-1);
+        cellMode.fill(0);
+
+        const bgFade = Math.min(1, t / 0.85);
+
+        // 1) Rolling snowy hills
+        for (let rx = 0; rx < COLS; rx++) {
+          const farTop = hillFar[rx];
+          const nearTop = hillNear[rx];
+
+          for (let ry = Math.max(0, farTop); ry < Math.min(ROWS, nearTop); ry++) {
+            const cell = ry * COLS + rx;
+            const depth = Math.min(1, (ry - farTop) / Math.max(1, nearTop - farTop));
+            const n = hillNoise[cell];
+            const isRim = ry === farTop || (ry === farTop + 1 && n > 0.45);
+            const r = isRim ? 112 + n * 48 : lerp(34, 18, depth) + n * 14;
+            const g = isRim ? 140 + n * 52 : lerp(54, 30, depth) + n * 16;
+            const b = isRim ? 190 + n * 50 : lerp(92, 56, depth) + n * 22;
+            cellGid[cell] = hillGlyph[cell];
+            cellR[cell] = r | 0;
+            cellG[cell] = g | 0;
+            cellB[cell] = b | 0;
+            cellZ[cell] = -8.0;
+            cellMode[cell] = 2;
+          }
+
+          for (let ry = Math.max(0, nearTop); ry < ROWS; ry++) {
+            const cell = ry * COLS + rx;
+            const depth = (ry - nearTop) / Math.max(1, ROWS - nearTop);
+            const n = hillNoise[cell];
+            const isRim = ry === nearTop || (ry === nearTop + 1 && n > 0.52);
+            const base = isRim ? 168 + n * 58 : lerp(112, 42, depth * 0.85) + n * 28;
+            cellGid[cell] = hillGlyph[cell];
+            cellR[cell] = clampByte(base * 0.78);
+            cellG[cell] = clampByte(base * 0.88);
+            cellB[cell] = clampByte(base * 1.08);
+            cellZ[cell] = -5.5 + depth * 0.5;
+            cellMode[cell] = 2;
+          }
+        }
+
+        // 2) Crescent moon
+        for (let i = 0; i < moonCells.length; i++) {
+          const m = moonCells[i];
+          if (cellMode[m.cell] !== 0) continue;
+          cellGid[m.cell] = m.gid;
+          cellR[m.cell] = m.r;
+          cellG[m.cell] = m.g;
+          cellB[m.cell] = m.b;
+          cellZ[m.cell] = -9.0;
+          cellMode[m.cell] = 2;
+        }
+
+        // 3) Flanking pine forest (frustum-culled, swaying in breeze) + lamp posts
+        {
+          const bPos = bgForest.pos;
+          const bCol = bgForest.col;
+          const bKind = bgForest.kind;
+          const bTreeIdx = bgForest.treeIdx;
+          const bRelH = bgForest.relH;
+          const ranges = bgForest.treeRanges;
+
+          const treeSway = new Float32Array(BG_TREES.length);
+          for (let ti = 0; ti < BG_TREES.length; ti++) {
+            const amp = BG_TREES[ti][6];
+            const spd = BG_TREES[ti][7];
+            const ph = BG_TREES[ti][8];
+            treeSway[ti] =
+              amp * (Math.sin(t * spd + ph) + 0.32 * Math.sin(t * spd * 2.15 + ph * 1.7));
+          }
+
+          const renderBgSlice = (start, end) => {
+            for (let i = start; i < end; i++) {
+              const pIdx = i * 3;
+              let x0 = bPos[pIdx];
+              let y0 = bPos[pIdx + 1];
+              const z0 = bPos[pIdx + 2];
+
+              const ti = bTreeIdx[i];
+              if (ti >= 0) {
+                const h = bRelH[i];
+                const dx = treeSway[ti] * h * h;
+                x0 += dx;
+                y0 -= dx * dx * 0.28;
+              }
+
+              const ty = y0 * COS_TILT - z0 * SIN_TILT;
+              const tz = y0 * SIN_TILT + z0 * COS_TILT;
+              const k = FOCAL / (CAM_DIST - tz);
+              const cx = Math.floor((HALF_W + x0 * k) / CW);
+              const cy = Math.floor((HALF_H - ty * k) / CH);
+              if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) continue;
+
+              const cell = cy * COLS + cx;
+              if (tz >= cellZ[cell]) {
+                cellZ[cell] = tz;
+                let boost = bgFade;
+                const kd = bKind[i];
+                if (kd === 1) {
+                  boost *= 0.5 + 0.8 * (0.5 + 0.5 * Math.sin(t * 2.6 + i * 0.73));
+                } else if (kd === 2) {
+                  boost *= 0.92 + 0.08 * Math.sin(t * 3.8 + x0);
+                }
+                cellGid[cell] = i % 10;
+                cellR[cell] = clampByte(bCol[pIdx] * boost);
+                cellG[cell] = clampByte(bCol[pIdx + 1] * boost);
+                cellB[cell] = clampByte(bCol[pIdx + 2] * boost);
+                cellMode[cell] = 1;
+              }
+            }
+          };
+
+          for (let ti = 0; ti < ranges.length; ti++) {
+            const tr = ranges[ti];
+            const kEst = FOCAL / (CAM_DIST - tr.oz * COS_TILT);
+            const sxEst = HALF_W + tr.ox * kEst;
+            const halfW = 1.25 * kEst;
+            if (sxEst + halfW < 0 || sxEst - halfW > W) continue;
+            renderBgSlice(tr.start, tr.end);
+          }
+          renderBgSlice(bgForest.lampStart, bgForest.count);
+        }
+
+        // 4) Hero tree (stationary, alive with gentle breeze + garland wave + twinkling lights)
+        const heroSway =
+          0.044 * (Math.sin(t * 1.05 + 0.9) + 0.25 * Math.sin(t * 2.2 + 1.5));
+        {
+          const pos = hero.pos;
+          const col = hero.col;
+          const t0 = hero.t0;
+          const kind = hero.kind;
+          const rh = hero.relH;
+          const count = hero.count;
+
+          for (let i = 0; i < count; i++) {
+            if (t0[i] > t) continue;
+
+            const pIdx = i * 3;
+            let x0 = pos[pIdx];
+            const y0 = pos[pIdx + 1];
+            const z0 = pos[pIdx + 2];
+
+            const h = rh[i];
+            if (h > 0) x0 += heroSway * h * h;
+
+            const ty = y0 * COS_TILT - z0 * SIN_TILT;
+            const tz = y0 * SIN_TILT + z0 * COS_TILT;
+
+            const k = FOCAL / (CAM_DIST - tz);
+            const cx = Math.floor((HALF_W + x0 * k) / CW);
+            const cy = Math.floor((HALF_H - ty * k) / CH);
+            if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) continue;
+
+            const cell = cy * COLS + cx;
+            if (tz >= cellZ[cell]) {
+              cellZ[cell] = tz;
+              let shade = 0.45 + (0.55 * (tz + 2.2)) / 4.4;
+              if (shade < 0.45) shade = 0.45;
+              else if (shade > 1.0) shade = 1.0;
+
+              let r = col[pIdx] * shade;
+              let g = col[pIdx + 1] * shade;
+              let b = col[pIdx + 2] * shade;
+
+              const kd = kind[i];
+              if (kd === 1) {
+                const twinkle = 0.48 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.17), 2);
+                r = Math.min(255, r * twinkle);
+                g = Math.min(255, g * twinkle);
+                b = Math.min(255, b * twinkle);
+              } else if (kd === 2) {
+                const wave = 0.88 + 0.34 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.8 - h * 14.0), 3);
+                r = Math.min(255, r * wave);
+                g = Math.min(255, g * wave + (wave - 0.88) * 90);
+                b = Math.min(255, b * wave);
+              }
+
+              cellGid[cell] = i % 10;
+              cellR[cell] = r | 0;
+              cellG[cell] = g | 0;
+              cellB[cell] = b | 0;
+              cellMode[cell] = 1;
+            }
+          }
+        }
+
+        // 5) Hero star topper
+        const starVisible = t >= 3.6;
+        if (starVisible) {
+          const sway = Math.sin(t * 1.15) * 0.25;
+          const cs = Math.cos(sway);
+          const ss = Math.sin(sway);
+          const pulse = 0.92 + 0.14 * Math.sin(t * 2.8);
+          const sr = clampByte(255 * pulse);
+          const sg = clampByte(222 * pulse);
+          const sb = clampByte(92 * pulse);
+          const sxArr = star.x;
+          const syArr = star.y;
+          const szArr = star.z;
+          const baseCy = star.cy;
+          const tipOffset = heroSway;
+
+          for (let i = 0; i < star.count; i++) {
+            const x0 = sxArr[i] + tipOffset;
+            const y0 = syArr[i] + baseCy;
+            const z0 = szArr[i];
+            const rx = x0 * cs + z0 * ss;
+            const rz = -x0 * ss + z0 * cs;
+            const ty = y0 * COS_TILT - rz * SIN_TILT;
+            const tz = y0 * SIN_TILT + rz * COS_TILT;
+
+            const k = FOCAL / (CAM_DIST - tz);
+            const cx = Math.floor((HALF_W + rx * k) / CW);
+            const cy = Math.floor((HALF_H - ty * k) / CH);
+            if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) continue;
+
+            const cell = cy * COLS + cx;
+            if (tz >= cellZ[cell]) {
+              cellZ[cell] = tz;
+              cellGid[cell] = i % 10;
+              cellR[cell] = sr;
+              cellG[cell] = sg;
+              cellB[cell] = sb;
+              cellMode[cell] = 1;
+            }
+          }
+        }
+
+        // 6) Stamp CORE!Frisk × Error!Sans directly into the ASCII world!
+        stampCharactersIntoGrid(t, pose);
+
+        // 7) Expand ALL cells -> pixels using fast Uint32Array writes
+        const rowStride = W * 4;
+        for (let ry = 0; ry < ROWS; ry++) {
+          const cellRow = ry * COLS;
+          const yStart = ry * CH;
+
+          for (let rx = 0; rx < COLS; rx++) {
+            const cell = cellRow + rx;
+            const mode = cellMode[cell];
+            const xStart = rx * CW;
+
+            if (mode === 0) {
+              for (let dy = 0; dy < CH; dy++) {
+                const y = yStart + dy;
+                const sc = sky32[y];
+                let off32 = y * W + xStart;
+                for (let dx = 0; dx < CW; dx++) {
+                  pixels32[off32++] = sc;
+                }
+              }
+              continue;
+            }
+
+            const cr = cellR[cell];
+            const cg = cellG[cell];
+            const cb = cellB[cell];
+            const gBase = cellGid[cell] * CH * CW;
+
+            if (mode === 1) {
+              const fg32 = packRGB(cr, cg, cb);
+              const bg32 = packRGB((cr * 78) >> 8, (cg * 78) >> 8, (cb * 78) >> 8);
+              for (let dy = 0; dy < CH; dy++) {
+                let off32 = (yStart + dy) * W + xStart;
+                const gmRow = gBase + dy * CW;
+                for (let dx = 0; dx < CW; dx++) {
+                  pixels32[off32++] = GLYPH_MUL[gmRow + dx] === 256 ? fg32 : bg32;
+                }
+              }
+            } else {
+              const fg32 = packRGB(cr, cg, cb);
+              for (let dy = 0; dy < CH; dy++) {
+                const y = yStart + dy;
+                const bg32 = packRGB(
+                  (skyR[y] * 155 + cr * 101) >> 8,
+                  (skyG[y] * 155 + cg * 101) >> 8,
+                  (skyB[y] * 155 + cb * 101) >> 8
+                );
+                let off32 = y * W + xStart;
+                const gmRow = gBase + dy * CW;
+                for (let dx = 0; dx < CW; dx++) {
+                  pixels32[off32++] = GLYPH_MUL[gmRow + dx] === 256 ? fg32 : bg32;
+                }
+              }
+            }
+          }
+        }
+
+        // 8) Soft glow halos
+        for (let i = 0; i < glowSources.length; i++) {
+          const gl = glowSources[i];
+          if (gl.kind === "star" && !starVisible) continue;
+          let intensity = gl.intensity;
+          let gx = gl.x;
+          if (gl.kind === "lamp" || gl.kind === "pool") {
+            intensity *= bgFade * (0.94 + 0.06 * Math.sin(t * 3.8 + gl.x));
+          } else if (gl.kind === "star") {
+            intensity *= 0.88 + 0.16 * Math.sin(t * 2.8);
+            gx += heroSway * (FOCAL / CAM_DIST);
+          }
+          const rad = gl.radius;
+          const radSq = rad * rad;
+          const x0 = Math.max(0, Math.floor(gx - rad));
+          const x1 = Math.min(W - 1, Math.ceil(gx + rad));
+          const y0 = Math.max(0, Math.floor(gl.y - rad));
+          const y1 = Math.min(H_ACTUAL - 1, Math.ceil(gl.y + rad));
+          const gr = gl.r * intensity;
+          const gg = gl.g * intensity;
+          const gb = gl.b * intensity;
+
+          for (let y = y0; y <= y1; y++) {
+            const dy = y - gl.y;
+            const dy2 = dy * dy;
+            let off = y * rowStride + x0 * 4;
+            for (let x = x0; x <= x1; x++) {
+              const dx = x - gx;
+              const d2 = dx * dx + dy2;
+              if (d2 < radSq) {
+                const f = 1 - Math.sqrt(d2) / rad;
+                const a = f * f;
+                const nr = pixels[off] + gr * a;
+                const ng = pixels[off + 1] + gg * a;
+                const nb = pixels[off + 2] + gb * a;
+                pixels[off] = nr > 255 ? 255 : nr;
+                pixels[off + 1] = ng > 255 ? 255 : ng;
+                pixels[off + 2] = nb > 255 ? 255 : nb;
+              }
+              off += 4;
+            }
+          }
+        }
+
+        // 9) Twinkling sky stars
+        for (let i = 0; i < skyStars.length; i++) {
+          const st = skyStars[i];
+          const sx = (st.u * W) | 0;
+          const sy = (st.v * H_ACTUAL) | 0;
+          const cx = (sx / CW) | 0;
+          const cy = (sy / CH) | 0;
+          if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) continue;
+          if (cellMode[cy * COLS + cx] !== 0) continue;
+
+          const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * st.speed + st.phase));
+          const a = st.bright * tw;
+          const sr = clampByte(st.tint[0] * a);
+          const sg = clampByte(st.tint[1] * a);
+          const sb = clampByte(st.tint[2] * a);
+
+          const off = sy * rowStride + sx * 4;
+          if (sr > pixels[off]) pixels[off] = sr;
+          if (sg > pixels[off + 1]) pixels[off + 1] = sg;
+          if (sb > pixels[off + 2]) pixels[off + 2] = sb;
+
+          if (st.sparkle && tw > 0.68) {
+            const cross = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+            for (const [dx, dy] of cross) {
+              const px = sx + dx;
+              const py = sy + dy;
+              if (px < 0 || px >= W || py < 0 || py >= H_ACTUAL) continue;
+              const o2 = py * rowStride + px * 4;
+              const cr = (sr * 170) >> 8;
+              const cg = (sg * 170) >> 8;
+              const cb = (sb * 170) >> 8;
+              if (cr > pixels[o2]) pixels[o2] = cr;
+              if (cg > pixels[o2 + 1]) pixels[o2 + 1] = cg;
+              if (cb > pixels[o2 + 2]) pixels[o2 + 2] = cb;
+            }
+          }
+        }
+
+        // 10) Background falling snow
+        for (let i = 0; i < snowBg.count; i++) {
+          const sx = Math.floor(snowBg.u[i] * W);
+          const sy = Math.floor(snowBg.v[i] * H_ACTUAL);
+          const v = (145 + 100 * snowBg.depth[i]) | 0;
+          const sz = snowBg.size[i];
+
+          for (let dy = 0; dy < sz; dy++) {
+            const py = sy + dy;
+            if (py < 0 || py >= H_ACTUAL) continue;
+            for (let dx = 0; dx < sz; dx++) {
+              const px = sx + dx;
+              if (px < 0 || px >= W) continue;
+              const off = py * rowStride + px * 4;
+              pixels[off] = v;
+              pixels[off + 1] = v;
+              pixels[off + 2] = Math.min(255, v + 12);
+            }
+          }
+        }
+
+        sctx.putImageData(imageData, 0, 0);
+      }
+
+      // ----------------------------------- lightweight overlay (FX + bubbles + FG snow) --
+      function drawSpeechBubble(ctx, x, y, text, tint, borderTint, alpha, glitchX = 0) {
+        if (alpha <= 0.02) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const fontSize = Math.max(11, Math.min(15, Math.round(Math.min(vw, vh) * 0.02)));
+        ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        const padX = Math.round(fontSize * 0.72);
+        const padY = Math.round(fontSize * 0.42);
+        const tw = ctx.measureText(text).width;
+        const bw = Math.round(tw + padX * 2);
+        const bh = Math.round(fontSize + padY * 2);
+        const bx = Math.round(x - bw / 2 + glitchX);
+        const by = Math.round(y - bh);
+
+        ctx.fillStyle = "rgba(10, 14, 28, 0.88)";
+        ctx.strokeStyle = borderTint;
+        ctx.lineWidth = 1.5;
+
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x - 4 + glitchX, by + bh);
+        ctx.lineTo(x + glitchX, by + bh + 6);
+        ctx.lineTo(x + 4 + glitchX, by + bh);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = tint;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
+      function renderOverlay(t, dt, pose) {
+        octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        octx.clearRect(0, 0, vw, vh);
+
+        const charAlpha = smoothstep(0.6, 1.3, t);
+        if (charAlpha > 0.01 && charBox.w > 0) {
+          // Tiny floating "ERROR" flicker during strong glitch
+          if (pose.glitchLevel > 0.62) {
+            octx.save();
+            const fsz = Math.max(10, Math.round(charBox.pxPerRow * 2.8));
+            octx.font = `700 ${fsz}px ui-monospace, monospace`;
+            const ex = charBox.x + charBox.w * 0.78;
+            const ey = charBox.y + charBox.h * 0.14;
+            octx.globalAlpha = charAlpha * 0.86;
+            octx.fillStyle = "#ff3c4f";
+            octx.fillText("ERROR", ex, ey);
+            octx.fillStyle = "#3f96ff";
+            octx.fillText("ERROR", ex - 1.5, ey + 1);
+            octx.restore();
+          }
+
+          // Spawn cute floating hearts & frosty breath puffs aligned to taller anime silhouettes
+          if (!state.paused && dt > 0) {
+            if ((pose.cuddle > 0.35 || pose.clickBoost > 0.3) && t - lastHeartSpawn > 0.72) {
+              lastHeartSpawn = t;
+              floatingFx.push({
+                kind: "heart",
+                x: charBox.x + charBox.w * (0.48 + (Math.random() - 0.5) * 0.16),
+                y: charBox.y + charBox.h * 0.18,
+                vy: -24 - Math.random() * 14,
+                vx: (Math.random() - 0.5) * 12,
+                life: 0,
+                maxLife: 2.3,
+                col: Math.random() < 0.55 ? "#ffcf6e" : "#9b84e8",
+              });
+            }
+            if (t - lastBreathSpawn > 2.4) {
+              lastBreathSpawn = t;
+              const isCore = Math.random() < 0.5;
+              floatingFx.push({
+                kind: "breath",
+                x: charBox.x + charBox.w * (isCore ? 0.33 : 0.65),
+                y: charBox.y + charBox.h * (isCore ? 0.33 : 0.36),
+                vy: -14,
+                vx: isCore ? -5 : 6,
+                life: 0,
+                maxLife: 1.6,
+                col: "rgba(215, 232, 255, 0.46)",
+              });
+            }
+          }
+
+          for (let i = floatingFx.length - 1; i >= 0; i--) {
+            const p = floatingFx[i];
+            if (!state.paused && dt > 0) {
+              p.life += dt;
+              p.x += p.vx * dt;
+              p.y += p.vy * dt;
+            }
+            if (p.life >= p.maxLife) {
+              floatingFx.splice(i, 1);
+              continue;
+            }
+            const kLife = p.life / p.maxLife;
+            const alpha = (kLife < 0.2 ? kLife / 0.2 : 1 - (kLife - 0.2) / 0.8) * charAlpha;
+            octx.save();
+            octx.globalAlpha = Math.max(0, alpha);
+            if (p.kind === "heart") {
+              const hs = Math.max(3, Math.round(charBox.pxPerCol * 0.95));
+              const hx = Math.round(p.x);
+              const hy = Math.round(p.y);
+              octx.fillStyle = p.col;
+              octx.fillRect(hx - hs * 2, hy - hs, hs * 2, hs);
+              octx.fillRect(hx, hy - hs, hs * 2, hs);
+              octx.fillRect(hx - hs * 2, hy, hs * 4, hs);
+              octx.fillRect(hx - hs, hy + hs, hs * 2, hs);
+            } else {
+              octx.fillStyle = p.col;
+              octx.beginPath();
+              octx.arc(p.x, p.y, Math.max(3, charBox.pxPerCol * (0.7 + kLife * 0.8)), 0, Math.PI * 2);
+              octx.fill();
+            }
+            octx.restore();
+          }
+
+          // Click easter egg bubbles: "La La ♪" & "Ok Ok..."
+          if (state.clickTimer > 0) {
+            const bAlpha =
+              Math.min(1, state.clickTimer / 0.6) *
+              Math.min(1, (3.2 - state.clickTimer + 0.35) / 0.35);
+            const gShift = pose.glitchLevel > 0.3 ? Math.sin(t * 70) * 2.4 : 0;
+            drawSpeechBubble(
+              octx,
+              charBox.x + charBox.w * 0.31,
+              charBox.y + charBox.h * 0.12,
+              "La La ♪",
+              "#e8f0ff",
+              "rgba(145, 184, 240, 0.72)",
+              bAlpha
+            );
+            drawSpeechBubble(
+              octx,
+              charBox.x + charBox.w * 0.67,
+              charBox.y + charBox.h * 0.14,
+              "Ok Ok...",
+              "#ffe278",
+              "rgba(234, 62, 74, 0.76)",
+              bAlpha,
+              gShift
+            );
+          }
+        }
+
+        // Foreground gentle snow drifting across the entire scene INCLUDING in front of the pair
+        octx.save();
+        for (let i = 0; i < snowFg.count; i++) {
+          const sx = snowFg.u[i] * vw;
+          const sy = snowFg.v[i] * vh;
+          const sz = snowFg.size[i] + 1;
+          octx.fillStyle = "rgba(236, 244, 255, 0.82)";
+          octx.fillRect(Math.round(sx), Math.round(sy), sz, sz);
+        }
+        octx.restore();
+      }
+
+      // ----------------------------------------------------------- state & loop --
+      const state = {
+        t: 0,
+        paused: false,
+        clickTimer: 0,
+        last: performance.now(),
+      };
+
+      const toggleBtn = document.getElementById("toggleBtn");
+      const replayBtn = document.getElementById("replayBtn");
+
+      function setPaused(next) {
+        state.paused = next;
+        toggleBtn.textContent = next ? "Play" : "Pause";
+      }
+
+      function replay() {
+        state.t = 0;
+        floatingFx.length = 0;
+        lastHeartSpawn = -10;
+        if (state.paused) setPaused(false);
+      }
+
+      toggleBtn.addEventListener("click", () => setPaused(!state.paused));
+      replayBtn.addEventListener("click", replay);
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          setPaused(!state.paused);
+        } else if (e.key === "r" || e.key === "R") {
+          replay();
+        }
+      });
+
+      overlayCanvas.addEventListener("pointerdown", (e) => {
+        const hit =
+          e.clientX >= charBox.x - 16 &&
+          e.clientX <= charBox.x + charBox.w + 16 &&
+          e.clientY >= charBox.y - 16 &&
+          e.clientY <= charBox.y + charBox.h + 16;
+        if (hit) {
+          state.clickTimer = 3.2;
+        }
+      });
+
+      function stepSnow(snow, dt) {
+        for (let i = 0; i < snow.count; i++) {
+          snow.v[i] += snow.fall[i] * dt;
+          snow.u[i] += Math.sin(state.t * 1.15 + snow.phase[i]) * 0.012 * snow.depth[i] * dt;
+          if (snow.u[i] < -0.02) snow.u[i] += 1.04;
+          else if (snow.u[i] > 1.02) snow.u[i] -= 1.04;
+          if (snow.v[i] > 1.02) {
+            snow.v[i] = -0.01;
+            snow.u[i] = rng.rand();
+          }
+        }
+      }
+
+      function render(t, dt) {
+        const pose = getCharacterPose(t, state.clickTimer);
+        renderAsciiScene(t, pose);
+        renderOverlay(t, dt, pose);
+      }
+
+      function frame(now) {
+        let dt = (now - state.last) / 1000;
+        state.last = now;
+        if (dt > 0.1) dt = 0.1;
+
+        if (!state.paused) {
+          state.t += dt;
+          if (state.clickTimer > 0) state.clickTimer = Math.max(0, state.clickTimer - dt);
+          stepSnow(snowBg, dt);
+          stepSnow(snowFg, dt);
+        }
+
+        render(state.t, state.paused ? 0 : dt);
+        requestAnimationFrame(frame);
+      }
+
+      render(0, 0);
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
