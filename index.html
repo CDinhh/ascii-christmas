@@ -769,8 +769,9 @@
       }
 
       function cBlend(x, y, r, g, b, alpha, who = 0) {
-        const ix = Math.round(x);
         const iy = Math.round(y);
+        const up = xfPivot - iy;
+        const ix = Math.round(x + xfDx + (up > 0 ? xfShear * Math.min(up, xfCap) + xfTilt * Math.max(0, up - xfCap) : 0));
         if (ix < 0 || ix >= CHAR_W || iy < 0 || iy >= CHAR_H) return;
         const i = iy * CHAR_W + ix;
         if (cMask[i] === 0) return;
@@ -884,6 +885,16 @@
         }
       }
 
+      // Soft cheek blush: tints what is already drawn, strongest in the middle
+      function softBlush(cx, cy, rx, ry, col, strength) {
+        for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
+          for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+            const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+            if (d < 1) cBlend(x, y, col[0], col[1], col[2], strength * (1 - d));
+          }
+        }
+      }
+
       function checkSprite(name, rows, pal) {
         for (const row of rows) {
           console.assert(row.length === rows[0].length, `sprite ${name}: ragged row "${row}"`);
@@ -911,7 +922,7 @@
         const dx = a.hx - a.sx;
         const dy = a.hy - a.sy;
         const d = Math.max(0.001, Math.hypot(dx, dy));
-        const reach = Math.min(d, a.len - 0.01);
+        const reach = Math.min(d, a.len - 0.01); // shortcut: hand clamps to arm length; explicit elbows are not re-solved
         const wx = a.sx + (dx / d) * reach;
         const wy = a.sy + (dy / d) * reach;
         const half = a.len / 2;
@@ -976,44 +987,48 @@
 
       // ---------------------------------------------------------- CORE!Frisk --
       const FRISK = {
+        // colours measured from the reference art
         pal: {
-          d: [64, 46, 44], h: [112, 86, 76], l: [140, 112, 100], k: [56, 40, 38],
-          B: [92, 170, 242], b: [156, 210, 252],
-          s: [232, 230, 244], S: [196, 194, 218],
+          d: [50, 46, 66], h: [92, 79, 97], l: [112, 99, 118], k: [38, 38, 58],
+          B: [110, 175, 240], b: [150, 200, 250],
+          s: [226, 216, 240], S: [198, 188, 222],
         },
+        // 3/4 view like the references: face on the left, hair volume on the right,
+        // pointed bang tips (one between the eyes) and flared ends at the jaw
         head: [
-          ".........ddddddd.........",
-          "......dddhhhhhhhddd......",
-          "....ddhhhhhhhhhhhhhdd....",
-          "...dhhhhhhhhhhhhhhhhhd...",
-          "..dhhhBBBhhhhhhhhhhhhhd..",
-          "..dhhBBBBhbhhbhhbhhhhhd..",
-          ".dhhhhBBhhhhhhhhhhhhhhhd.",
-          ".dhhhhhhhhhhhhhhhhhhhhhd.",
-          "dhhhhhhhhhhhhhhhhhhhhhhhd",
-          "dhhhhlhhhhlhhhhlhhhhlhhhd",
-          "dhhhhSSSSSSSSSSSSSSShhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhssssssssssssssshhhhd",
-          "dhhhhSsssssssssssssShhhhd",
-          "dhhhhkkSsssssssssSkkhhhhd",
-          "ddhhhkkkkkSSSSSkkkkkhhhdd",
+          "........ddddddddd..........",
+          ".....dhhhhhhhhhhhhhd.......",
+          "....dhhhhhhhhhhhhhhhhd.....",
+          "...dhhhhhhhhhhhhhhhhhhd....",
+          "..dhhlhhhhhhhhhhhhhhhhhd...",
+          "..dhBBhhhhhhhhhhhhhhhhhhd..",
+          ".dhBBBhbhbhhbhhhhhhhlhhhhd.",
+          ".dhhBhhhhhhhhhhhhhhhhhhhhd.",
+          "dhhhhhhhhhhhhhhhhhhdhhhhhhd",
+          "dhhhhhhdhhhhlhdhhhhdhhhhhhd",
+          "dhhhhhhdhhdhhldhhhhdhhdhhhd",
+          "dhhhhhhdhhdhhhdhhhhdhhdhhhd",
+          "dhhhSSSdhhdSSSdhhhhdhhdhhhd",
+          "dhhSsssShhSssssShhhdhhdhhhd",
+          "dhhsssssSSsssssshkhdhhdhhhd",
+          "dhSsssssssssssssSkhhhhdhhhd",
+          "dhssssssssssssssskhhhhdhhhd",
+          "dkssssssssssssssskhhhhhhhhd",
+          "dkssssssssssssssskhhhhhhhhd",
+          "dkSsssssssssssssskhhhhhhhhd",
+          "dkksssssssssssssSkhhhhhhhhd",
+          "dkkSsssssssssssShkhhhhhhhhd",
+          "dkkhSssssssssSShhkhhhhhhhhd",
+          "dkkhhSSSSSSSShhhhkhhhhhhhdd",
+          ".dkkkkkkkkkkkkkkkhhhhhdd...",
         ],
-        facePal: { e: [12, 8, 20], m: [92, 56, 72], r: [214, 112, 132], u: [104, 168, 250] },
-        eye: [".eee.", "eeeee", "eeeee", "eeeee", "eeeee", "eeeee", ".eee."],
+        facePal: { e: [29, 34, 56], E: [58, 64, 96], m: [70, 58, 84], r: [214, 112, 132] },
+        eye: [".eee.", "eEeee", "eeeee", "eeeee", ".eee."],
         eyeHappy: [".eee.", "e...e"],
-        mouthSmile: ["mmm", ".r."],
+        mouthSmile: ["mmm", ".m."],
         mouthOpen: ["mmm", "mrm", ".m."],
         mouthFlat: [".m.", "m.m"],
-        blush: ["u.u", "u.u"],
-        collarPal: { c: [100, 92, 106], W: [146, 138, 152], C: [80, 72, 88] },
+        collarPal: { c: [96, 88, 112], W: [130, 120, 146], C: [62, 56, 78] },
         collar: [
           "....ccccccccccc....",
           "..ccWWWWWWWWWWWcc..",
@@ -1023,45 +1038,41 @@
           "ccWWWWWWCCCWWWWWWcc",
           ".ccccccccccccccccc.",
         ],
-        sweater: [112, 104, 118],
-        sweaterDk: [90, 82, 98],
-        sweaterLt: [134, 126, 140],
-        stripe: [180, 182, 212],
-        rib: [100, 92, 108],
-        sleeve: [158, 150, 166],
-        sleeveEdge: [70, 62, 78],
-        cuff: [170, 162, 178],
-        skin: [232, 230, 244],
-        skinEdge: [168, 166, 196],
-        shorts: [62, 58, 72],
-        bandaid: [214, 196, 170],
-        bandaidDot: [168, 148, 126],
-        sock: [150, 138, 128],
-        sockLt: [172, 160, 150],
-        boot: [94, 82, 78],
+        sweater: [120, 111, 136],
+        sweaterDk: [98, 90, 114],
+        sweaterLt: [138, 129, 154],
+        stripe: [188, 188, 216],
+        rib: [104, 96, 120],
+        sleeve: [140, 131, 156],
+        sleeveEdge: [62, 56, 78],
+        cuff: [156, 148, 172],
+        skin: [226, 216, 240],
+        skinEdge: [160, 150, 186],
+        blush: [255, 140, 170],
+        shorts: [40, 38, 52],
+        shoe: [36, 34, 46],
+        shoeHi: [86, 82, 104],
       };
 
       // Sweater half-width at row offset y from the collar top (bell shape)
       function friskHalfWidth(y) {
-        if (y < 4) return 8;
-        if (y < 10) return lerp(8, 12.5, (y - 4) / 6);
-        if (y < 18) return lerp(12.5, 14, (y - 10) / 8);
-        return lerp(14, 14.5, (y - 18) / 8);
+        if (y < 4) return 9;
+        if (y < 9) return lerp(9, 13.5, (y - 4) / 5);
+        if (y < 18) return lerp(13.5, 14.2, (y - 9) / 9);
+        return lerp(14.2, 15, (y - 18) / 10);
       }
 
       function drawFriskLegs(pose) {
         const F = FRISK;
         const cx = pose.coreBodyX;
         const by = pose.coreBodyY;
-        cPoly([[cx - 13.5, by + 25], [cx + 13.5, by + 25], [cx + 13.5, by + 32], [cx + 1, by + 32.5], [cx, by + 29.5], [cx - 1, by + 32.5], [cx - 13.5, by + 32]], F.shorts, 1);
-        cCapsules([[cx - 6.5, by + 32, cx - 8.5, by + 43, 3.0, 2.6]], F.skin, F.skinEdge, 1);
-        cCapsules([[cx + 6.5, by + 32, cx + 7.5, by + 43, 3.0, 2.6]], F.skin, F.skinEdge, 1);
-        cLine(cx - 10, by + 36, cx - 5.2, by + 37, 0.7, F.bandaid, 1);
-        cpx(cx - 7.6, by + 36.5, ...F.bandaidDot, 1);
+        // short black shorts peeking under the long sweater, bare pale legs, chunky black shoes
+        cPoly([[cx - 13.5, by + 26], [cx + 13.5, by + 26], [cx + 13, by + 32], [cx + 1, by + 32.5], [cx, by + 30.5], [cx - 1, by + 32.5], [cx - 13, by + 32]], F.shorts, 1);
+        cCapsules([[cx - 6.5, by + 32, cx - 8.5, by + 45, 2.8, 2.3]], F.skin, F.skinEdge, 1);
+        cCapsules([[cx + 6.5, by + 32, cx + 7.5, by + 45, 2.8, 2.3]], F.skin, F.skinEdge, 1);
         for (const lx of [cx - 8.8, cx + 7.6]) {
-          cEllipse(lx, by + 44.4, 3.9, 2.0, F.sock, 1);
-          cLine(lx - 3.4, by + 43.2, lx + 3.4, by + 43.2, 0.5, F.sockLt, 1);
-          cEllipse(lx, by + 48.6, 4.5, 2.3, F.boot, 1, 0.25);
+          cEllipse(lx, by + 47.6, 4.4, 2.6, F.shoe, 1, 0.2);
+          cLine(lx - 2.6, by + 46.2, lx + 1.2, by + 46.2, 0.5, F.shoeHi, 1);
         }
       }
 
@@ -1072,57 +1083,57 @@
 
         // Bell-shaped slouchy sweater: light left side, shaded right side, two stripes, ribbed hem
         const pts = [];
-        for (let y = 4; y <= 26; y += 2) pts.push([cx + friskHalfWidth(y), by + y]);
-        for (let y = 26; y >= 4; y -= 2) pts.push([cx - friskHalfWidth(y), by + y]);
+        for (let y = 4; y <= 28; y += 2) pts.push([cx + friskHalfWidth(y), by + y]);
+        for (let y = 28; y >= 4; y -= 2) pts.push([cx - friskHalfWidth(y), by + y]);
         cPoly(pts, F.sweater, 1);
-        for (let y = 5; y <= 23; y++) {
+        for (let y = 5; y <= 25; y++) {
           const hw = friskHalfWidth(y);
           cRect(cx - hw, by + y, 2.5, 1, F.sweaterLt, 1);
           cRect(cx + hw - 3, by + y, 3, 1, F.sweaterDk, 1);
         }
-        for (const sy of [12, 16]) {
-          const hw = friskHalfWidth(sy) - 1;
-          cRect(cx - hw, by + sy, hw * 2, 2, F.stripe, 1);
+        for (const sy of [9.5, 13.5]) {
+          const hw = friskHalfWidth(sy) - 0.5;
+          cRect(cx - hw, by + sy, hw * 2, 2.6, F.stripe, 1);
         }
-        cRect(cx - 14.5, by + 24, 29, 2.5, F.rib, 1);
-        for (let x = Math.round(cx - 14); x <= cx + 14; x += 2) cpx(x, by + 24.6, ...F.sweaterDk, 1);
+        cRect(cx - 15, by + 26, 30, 2.5, F.rib, 1);
+        for (let x = Math.round(cx - 14); x <= cx + 14; x += 2) cpx(x, by + 26.6, ...F.sweaterDk, 1);
 
         // Head (bob, straight bangs, blue dots) with the folded turtleneck over its chin
-        const L = Math.round(cx) - 12;
-        const T = Math.round(by) - 21;
+        const L = Math.round(cx) - 11;
+        const T = Math.round(by) - 23;
         stampSprite(F.head, F.pal, L, T, 1);
-        stampSprite(F.collar, F.collarPal, L + 3, by + 0.5, 1);
+        stampSprite(F.collar, F.collarPal, Math.round(cx) - 9, by + 0.5, 1);
 
-        // Face: void eyes (or happy arcs), blush marks only when moved, small mouth
+        // Face: void eyes (or happy arcs), soft cheek blush when moved, small mouth
         const fp = F.facePal;
         const lx = Math.max(-1, Math.min(1, Math.round(pose.coreLookX)));
         const ly = pose.coreLookY < -0.5 ? -1 : 0;
-        if (pose.coreHappy) {
-          stampSprite(F.eyeHappy, fp, L + 6, T + 13, 1);
-          stampSprite(F.eyeHappy, fp, L + 14, T + 13, 1);
-        } else {
-          stampSprite(F.eye, fp, L + 6 + lx, T + 11 + ly, 1);
-          stampSprite(F.eye, fp, L + 14 + lx, T + 11 + ly, 1);
+        if (pose.coreBlush > 0.05) {
+          softBlush(L + 5, T + 19.6, 3.0, 1.4, F.blush, 0.7 * pose.coreBlush);
+          softBlush(L + 12, T + 19.6, 3.0, 1.4, F.blush, 0.7 * pose.coreBlush);
         }
-        if (pose.coreBlush > 0.5) {
-          stampSprite(F.blush, fp, L + 6, T + 18, 1);
-          stampSprite(F.blush, fp, L + 16, T + 18, 1);
+        if (pose.coreHappy) {
+          stampSprite(F.eyeHappy, fp, L + 3, T + 16, 1);
+          stampSprite(F.eyeHappy, fp, L + 10, T + 16, 1);
+        } else {
+          stampSprite(F.eye, fp, L + 3 + lx, T + 14 + ly, 1);
+          stampSprite(F.eye, fp, L + 10 + lx, T + 14 + ly, 1);
         }
         const mouth = pose.coreMouth === "open" ? F.mouthOpen : pose.coreMouth === "flat" ? F.mouthFlat : F.mouthSmile;
-        stampSprite(mouth, fp, L + 11, T + 18, 1);
+        stampSprite(mouth, fp, L + 8, T + 21, 1);
 
         // Arms: clasped at the chest; the right hand reaches to Error, the left settles on the lap
         // Upper arms hang along the sweater sides (elbows at the waist), forearms come to the front
         const o = pose.offer;
-        const arm = { len: 40, r0: 2.8, r1: 2.1, sleeve: F.sleeve, edge: F.sleeveEdge, cuff: F.cuff, hand: F.skin, handEdge: F.skinEdge, who: 1 };
-        drawArm({ ...arm, sx: cx - 10, sy: by + 7, ex: cx - 12.6, ey: by + 16, hx: lerp(cx - 2.2, cx - 4.5, o), hy: lerp(by + 18, by + 21.5, o), bend: 1, thumb: -1 });
-        drawArm({ ...arm, sx: cx + 10, sy: by + 7, ex: lerp(cx + 12.6, cx + 13.4, o), ey: lerp(by + 16, by + 14.5, o), hx: lerp(cx + 2.2, pose.handX - 1.5, o), hy: lerp(by + 18, pose.handY, o), bend: -1, thumb: 1 });
+        const arm = { len: 40, r0: 3.0, r1: 2.6, sleeve: F.sleeve, edge: F.sleeveEdge, cuff: F.cuff, hand: F.skin, handEdge: F.skinEdge, who: 1 };
+        drawArm({ ...arm, sx: cx - 10.5, sy: by + 7, ex: cx - 13, ey: by + 17, hx: lerp(cx - 2.2, cx - 4.5, o), hy: lerp(by + 19.5, by + 22.5, o), bend: 1, thumb: -1 });
+        drawArm({ ...arm, sx: cx + 10.5, sy: by + 7, ex: lerp(cx + 13, cx + 14, o), ey: lerp(by + 17, by + 15, o), hx: lerp(cx + 2.2, pose.handX - 1.5, o), hy: lerp(by + 19.5, pose.handY, o), bend: -1, thumb: 1 });
       }
 
       // ----------------------------------------------------------- Error!Sans --
       const ERR = {
-        skull: [82, 66, 74],
-        skullRim: [122, 104, 112],
+        skull: [86, 74, 96],
+        skullRim: [120, 106, 132],
         socket: [136, 20, 32],
         eyeRed: [244, 54, 64],
         pupilW: [255, 250, 250],
@@ -1131,7 +1142,7 @@
         streakLt: [128, 196, 255],
         teeth: [252, 206, 80],
         teethDk: [150, 110, 40],
-        blush: [255, 214, 70],
+        blush: [255, 96, 120],
         scarfPal: { L: [112, 172, 255], S: [52, 118, 240], D: [28, 70, 178], x: [22, 50, 136] },
         scarf: [
           "....LLLLLLLLLLLLLLLLLLLLLLLL....",
@@ -1153,6 +1164,7 @@
         blueDk: [18, 38, 104],
         sleeveBlue: [46, 96, 218],
         sleeveBlueDk: [14, 30, 92],
+        sleeveBlack: [80, 72, 100],
         shirt: [232, 54, 62],
         trim: [252, 204, 74],
         shorts: [54, 52, 70],
@@ -1183,36 +1195,44 @@
         cRect(bx + 4.6, by + 44.1, 4.4, 1.2, E.shoeRed, 2);
       }
 
+      // Error's arms use explicit elbows per pose (free IK twisted into pretzels):
+      // each key pose is [hand, elbow]; blends lerp both so the arm never folds the wrong way
+      const lerp2 = (p, q, k) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
+      const ERR_ARM = { len: 34, r0: 3.0, r1: 2.4, cuff: [252, 204, 74], hand: [70, 60, 84], handEdge: [26, 20, 34], who: 2 };
+
       function errArmL(pose, handOnly = false) {
         const bx = pose.errBodyX;
         const by = pose.errBodyY;
-        const crossed = [bx + 5, by + 13];
-        const knee = [bx - 16, by + 33];
-        // crossed -> lifts the scarf end over to her -> knee -> twitch -> lays his hand on hers
-        let hx = lerp(crossed[0], pose.scarfEndX, pose.uncross);
-        let hy = lerp(crossed[1], pose.scarfEndY, pose.uncross);
-        hx = lerp(hx, knee[0], pose.armDown);
-        hy = lerp(hy, knee[1], pose.armDown);
-        const k = Math.max(pose.hold, pose.twitch * 0.22);
-        hx = lerp(hx, pose.handX + 1, k);
-        hy = lerp(hy, pose.handY - 1.4, k);
+        const sh = [bx - 13.5, by + 6];
+        // crossed over the chest -> carries the scarf end to her -> hand on his knee -> on her hand
+        let h = [bx + 9, by + 17];
+        let e = [bx - 15, by + 18];
+        const reach = [pose.scarfEndX, pose.scarfEndY];
+        const reachE = [(sh[0] + reach[0]) / 2, (sh[1] + reach[1]) / 2 + 3.5];
+        h = lerp2(h, reach, pose.uncross);
+        e = lerp2(e, reachE, pose.uncross);
+        h = lerp2(h, [bx - 16, by + 33], pose.armDown);
+        e = lerp2(e, [bx - 16.5, by + 20], pose.armDown);
+        const k = Math.max(pose.hold, pose.twitch * 0.25);
+        h = lerp2(h, [pose.handX + 1, pose.handY - 1.4], k);
+        e = lerp2(e, [bx - 15, by + 16], k);
         return drawArm({
-          sx: bx - 13.5, sy: by + 6, len: 29, soft: 0.45, r0: 3.0, r1: 2.3, bend: 1, thumb: -1, hx, hy, handOnly,
-          sleeve: ERR.sleeveBlue, edge: ERR.sleeveBlueDk, cuff: ERR.trim, hand: ERR.hand, handEdge: ERR.handEdge, tip: ERR.trim, who: 2,
+          ...ERR_ARM, sx: sh[0], sy: sh[1], hx: h[0], hy: h[1], ex: e[0], ey: e[1], bend: 1, thumb: -1, handOnly,
+          sleeve: ERR.sleeveBlue, edge: ERR.sleeveBlueDk,
         });
       }
 
       function errArmR(pose) {
         const bx = pose.errBodyX;
         const by = pose.errBodyY;
-        // crossed -> raised fingertip (string star) -> rests on the knee
-        let hx = lerp(bx - 5, bx + 18, pose.raise);
-        let hy = lerp(by + 15, by - 3, pose.raise);
-        hx = lerp(hx, bx + 17, pose.rArmDown);
-        hy = lerp(hy, by + 33, pose.rArmDown);
+        // crossed (under the left forearm) -> raised hand pulling the string -> rests on his knee
+        let h = lerp2([bx - 8, by + 14], [bx + 19, by - 4], pose.raise);
+        let e = lerp2([bx + 15, by + 17], [bx + 21, by + 10], pose.raise);
+        h = lerp2(h, [bx + 8, by + 34], pose.rArmDown);
+        e = lerp2(e, [bx + 17, by + 22], pose.rArmDown);
         return drawArm({
-          sx: bx + 13.5, sy: by + 6, len: 29, soft: 0.45, r0: 3.0, r1: 2.3, bend: -1, thumb: 1, hx, hy,
-          sleeve: ERR.jacket, edge: ERR.jacketEdge, cuff: ERR.trim, hand: ERR.hand, handEdge: ERR.handEdge, tip: ERR.trim, who: 2,
+          ...ERR_ARM, sx: bx + 13.5, sy: by + 6, hx: h[0], hy: h[1], ex: e[0], ey: e[1], bend: -1, thumb: 1,
+          sleeve: ERR.sleeveBlack, edge: ERR.jacketEdge, tip: pose.raise > 0.5 ? ERR.starPal.s : null,
         });
       }
 
@@ -1264,15 +1284,13 @@
           cRect(hx - 6 + px, eyeY + py - 0.5, 2 * small, 2 * small, E.pupilW, 2);
           cEllipseRing(hx + 6 + px, eyeY + py, 1.4 * small, 1.2 * small, 0.9, E.pupilY, 2);
         }
+        if (pose.errBlush > 0.05) {
+          softBlush(hx - 7, eyeY + 4.2, 4.2, 1.8, E.blush, 0.6 * pose.errBlush);
+          softBlush(hx + 7, eyeY + 4.2, 4.2, 1.8, E.blush, 0.6 * pose.errBlush);
+        }
         for (let i = 0; i < 3; i++) {
           const col = i === 1 ? E.streakLt : E.streak;
           for (const ex of [hx - 6.5, hx + 6.5]) cRect(ex - 2.5 + i * 2.2, eyeY + 2.8, 1, i === 1 ? 4.4 : 3.6, col, 2);
-        }
-        if (pose.errBlush > 0.5) {
-          for (const ex of [hx - 11.2, hx + 10.2]) {
-            cRect(ex, eyeY + 2.6, 1, 2, E.blush, 2);
-            cRect(ex + 1.8, eyeY + 2.2, 1, 2, E.blush, 2);
-          }
         }
 
         // Teeth peek above the scarf unless he hides in it
@@ -1285,32 +1303,48 @@
 
       }
 
-      // Shared scarf: a band from his scarf over to her collar, then wrapped around her neck
+      // Point on the scarf path: his scarf (A) -> her right shoulder (R) -> U-shaped loop round her neck
+      function scarfPath(pose, k1, k2) {
+        const rx = pose.friskNeckX + 9;
+        const ry = pose.friskNeckY - 1;
+        if (k2 <= 0) return [lerp(pose.scarfAX, rx, k1), lerp(pose.scarfAY, ry, k1)];
+        return [lerp(rx, pose.friskNeckX - 8.5, k2), ry + Math.sin(k2 * Math.PI) * 4.5];
+      }
+
+      // Shared scarf: sagging band from his scarf to her shoulder, a soft U loop over her collar,
+      // then a short fringed end on her chest
       function drawSharedScarf(pose) {
         if (pose.wrap <= 0.01) return;
-        const E = ERR;
-        const k1 = Math.min(1, pose.wrap / 0.6);
-        const k2 = Math.max(0, (pose.wrap - 0.6) / 0.4);
+        const P = ERR.scarfPal;
+        const k1 = Math.min(1, pose.wrap / 0.55);
+        const k2 = Math.max(0, (pose.wrap - 0.55) / 0.45);
         const ax = pose.scarfAX;
         const ay = pose.scarfAY;
-        const bx = lerp(ax, pose.friskNeckX + 8, k1);
-        const by = lerp(ay, pose.friskNeckY, k1);
-        // fabric sags between the two necks
+        const [bx, by] = scarfPath(pose, k1, 0);
         const mx = (ax + bx) / 2;
         const my = (ay + by) / 2 + 3.5 * k1;
-        cCapsules([[ax, ay, mx, my, 2.6, 2.3], [mx, my, bx, by, 2.3, 2.3]], E.scarfPal.S, E.scarfPal.D, 2);
-        cLine(ax, ay - 1, mx, my - 1, 0.5, E.scarfPal.L, 2);
-        cLine(mx, my - 1, bx, by - 1, 0.5, E.scarfPal.L, 2);
+        cCapsules([[ax, ay, mx, my, 2.6, 2.4], [mx, my, bx, by, 2.4, 2.4]], P.S, P.D, 2);
+        cLine(ax, ay - 1, mx, my - 1, 0.5, P.L, 2);
+        cLine(mx, my - 1, bx, by - 1, 0.5, P.L, 2);
         if (k2 > 0) {
-          const nx = pose.friskNeckX;
-          const ny = pose.friskNeckY;
-          cCapsules([[nx + 8, ny, lerp(nx + 8, nx - 8, k2), ny + 0.5, 2.3, 2.3]], E.scarfPal.S, E.scarfPal.D, 2);
-          cLine(nx + 8, ny - 1.2, lerp(nx + 8, nx - 8, k2), ny - 0.7, 0.5, E.scarfPal.L, 2);
-          if (k2 > 0.5) {
-            const drop = (k2 - 0.5) * 2;
-            cCapsules([[nx - 6, ny + 1, nx - 6.5, ny + 1 + 7 * drop, 2.2, 2.4]], E.scarfPal.S, E.scarfPal.D, 2);
-            cRect(nx - 8.5, ny + 1 + 7 * drop, 5, 1.5, E.scarfPal.D, 2);
+          const segs = [];
+          let [px, py] = scarfPath(pose, 1, 0);
+          const n = Math.max(1, Math.ceil(12 * k2));
+          for (let i = 1; i <= n; i++) {
+            const [qx, qy] = scarfPath(pose, 1, (k2 * i) / n);
+            segs.push([px, py, qx, qy, 2.4, 2.4]);
+            px = qx;
+            py = qy;
           }
+          cCapsules(segs, P.S, P.D, 2);
+          for (const sg of segs) cLine(sg[0], sg[1] - 1.2, sg[2], sg[3] - 1.2, 0.5, P.L, 2);
+        }
+        if (pose.scarfDrop > 0.01) {
+          const ex = pose.friskNeckX - 8.5;
+          const ey = pose.friskNeckY - 1;
+          const len = 6.5 * pose.scarfDrop;
+          cCapsules([[ex, ey, ex + 1.5, ey + len, 2.4, 2.6]], P.S, P.D, 2);
+          for (let f = -2; f <= 2; f += 2) cpx(ex + 1.5 + f, ey + len + 3, ...P.D, 2, 1);
         }
       }
 
@@ -1336,7 +1370,7 @@
       let errStringTip = null;
 
       function errArmInFront(pose) {
-        return pose.wrap > 0.02 && pose.armDown < 0.5;
+        return pose.uncross > 0.98 && pose.armDown < 0.999;
       }
 
       function drawCharacters(t, pose) {
@@ -1351,7 +1385,7 @@
         drawSharedScarf(pose);
         setLean(pose.errLean, pose.errBodyY + 30, 0);
         if (errArmInFront(pose)) errArmL(pose);
-        else if (pose.hold >= 0.5) errArmL(pose, true); // his hand rests on top of hers
+        else if (pose.hold >= 0.5) errArmL(pose); // his arm and hand rest on top of hers
         setLean(0, 0, 0);
         applyCharOutline();
         drawStringStar(pose, errStringTip);
@@ -1359,7 +1393,7 @@
       }
 
       checkSprite("frisk.head", FRISK.head, FRISK.pal);
-      for (const k of ["eye", "eyeHappy", "mouthSmile", "mouthOpen", "mouthFlat", "blush"]) checkSprite("frisk." + k, FRISK[k], FRISK.facePal);
+      for (const k of ["eye", "eyeHappy", "mouthSmile", "mouthOpen", "mouthFlat"]) checkSprite("frisk." + k, FRISK[k], FRISK.facePal);
       checkSprite("frisk.collar", FRISK.collar, FRISK.collarPal);
       checkSprite("err.scarf", ERR.scarf, ERR.scarfPal);
       checkSprite("err.star", ERR.star, ERR.starPal);
@@ -1388,8 +1422,9 @@
         const notice = pulse(4.0, 4.3, 8.6, 9.0);
         const sigh = pulse(4.9, 5.1, 5.4, 5.6);
         const uncross = on(5.4, 6.0);
-        const wrap = on(5.9, 7.7);
-        const armDown = on(7.8, 8.4);
+        const wrap = on(5.9, 8.1);
+        const scarfDrop = on(8.0, 8.4);
+        const armDown = on(8.3, 9.0);
         const offer = on(8.6, 9.6);
         const twitch = pulse(9.9, 10.2, 10.5, 10.8);
         const hesitate = pulse(9.6, 9.8, 10.9, 11.2);
@@ -1426,9 +1461,12 @@
         const scarfAY = errHeadY + 25;
         const friskNeckX = leanX(coreBodyX, coreBodyY + 4, coreLean, coreBodyY + 13, coreShake, 15);
         const friskNeckY = coreBodyY + 4;
-        const k1 = Math.min(1, wrap / 0.6);
-        const scarfEndX = lerp(scarfAX, friskNeckX + 8, k1);
-        const scarfEndY = lerp(scarfAY, friskNeckY, k1) + 2;
+        const [scarfEndX, scarfEndY0] = scarfPath(
+          { scarfAX, scarfAY, friskNeckX, friskNeckY },
+          Math.min(1, wrap / 0.55),
+          Math.max(0, (wrap - 0.55) / 0.45)
+        );
+        const scarfEndY = scarfEndY0 + 1.5;
 
         // Gaze
         let coreLookX = hum > 0.3 ? 0 : 0.4;
@@ -1450,7 +1488,7 @@
         const errBlink = sigh > 0.5 || (restBlink && hesitate < 0.1 && stiff < 0.1);
         const errWide = hesitate > 0.5 || stiff > 0.5 || clickBoost > 0.55;
         const errSoft = ((melt > 0.5 && gaze < 0.5) || s > 20.5) && stiff < 0.3 && !(clickBoost > 0.55) ? 1 : 0;
-        const errBlush = Math.max(hold, melt, clickBoost) > 0.5 ? 1 : 0;
+        const errBlush = Math.max(hold * (1 - stiff * 0.5), melt, clickBoost, gaze * 0.6);
         const errTuck = Math.max(hold * 0.45 * (1 - melt), stiff * 0.6, clickBoost * 0.55);
         const glitchLevel = Math.max(
           clickBoost,
@@ -1460,7 +1498,7 @@
         );
 
         return {
-          s, hum, shiver, uncross, wrap, armDown, offer, twitch, hesitate, hold, lean, stiff, melt,
+          s, hum, shiver, uncross, wrap, scarfDrop, armDown, offer, twitch, hesitate, hold, lean, stiff, melt,
           raise, rArmDown, star, stringAlpha, gaze,
           cycle: s,
           coreBodyX, coreBodyY, errBodyX, errBodyY,
