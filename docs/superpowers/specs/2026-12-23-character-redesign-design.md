@@ -93,3 +93,21 @@ User asked for intimate interaction that stays in character; beats approved by m
 - Open `index.html` in the browser, screenshot each beat (t ≈ 2, 5, 9, 13, 16.5 s) on a
   laptop-size viewport and a portrait phone-size viewport, compare side by side with the reference.
 - No console errors; frame rate not worse than before.
+
+## Revision 2 (2026-12-23, after user review)
+Feedback: Frisk did not look like the reference and lost its cuteness, Error's lap showed the tree
+through a gap, the head slid off the neck when leaning, and the animation was unreadable with little emotion.
+- Frisk: head enlarged to ~1/3 of the seated height (25×23 sprite: round bob, straight bangs, 1 big + 3 small
+  blue dots), bell-shaped slouchy sweater, folded collar over the chin, upper arms along the sides with the
+  forearms coming to the front (explicit elbows), expressive face: void eyes / happy arcs, blue blush marks
+  only in emotional beats, smile / open / shiver mouths.
+- Error: solid lap polygon (no see-through gap), bigger skull, navy jacket panel vs brighter sleeves vs royal
+  scarf so arms read, yellow blush only when flustered, teeth hide in the scarf when shy.
+- Lean = row-wise shear from the chest with the head moving as one block plus a slight tilt (no neck break).
+- Story plays once (Replay restarts) and rests in a cozy final state instead of rewinding:
+  1. hum & sway (♪ notes) while Error sits arms crossed and glances at her;
+  2. Frisk shivers (fast breath puffs); Error notices, sighs, uncrosses and wraps his scarf end around her neck;
+  3. Frisk offers her hand; Error freezes ("!" + glitch), then slowly lays his hand on hers, blushing;
+  4. Frisk leans on him; Error stiffens ("!"), then melts (soft lids), hearts;
+  5. Error pulls a blue string from his fingertip and ties a star; both look up; star stays floating.
+- Verification moved to full-timeline contact sheets (every 0.25–1 s) plus ASCII frames, not single cuts.
