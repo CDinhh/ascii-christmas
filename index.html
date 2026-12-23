@@ -299,22 +299,18 @@
           }
         };
 
-        // Snowy ground disc
+        // Snow around the tree: the same blue-grey as the open ground, thinning out at the edge so there
+        // is no bright ring; kind 3 points carry how much campfire light reaches them (warmed every frame)
         for (let i = 0; i < 56000; i++) {
-          const r = 1.88 * Math.sqrt(rng.rand());
+          const r = 1.95 * Math.sqrt(rng.rand());
+          if (r > 1.35 && rng.rand() < (r - 1.35) / 0.6) continue;
           const a = rng.rand() * Math.PI * 2;
-          const shade = 192 + rng.rand() * 58;
-          push(
-            r * Math.cos(a),
-            BASE_Y - 0.02,
-            r * Math.sin(a),
-            shade * 0.85,
-            shade * 0.93,
-            shade,
-            r * 0.3,
-            0,
-            0
-          );
+          const x = r * Math.cos(a);
+          const z = r * Math.sin(a);
+          const base = 118 + rng.rand() * 26 - r * 14;
+          const d = Math.hypot(x - FIRE_X, z - FIRE_Z);
+          const light = Math.pow(Math.max(0, 1 - d / 1.9), 1.6);
+          push(x, BASE_Y - 0.02, z, base * 0.78, base * 0.88, base * 1.08, r * 0.3, 3, light);
         }
 
         // Trunk
@@ -510,6 +506,9 @@
           box(gx, BASE_Y + 0.28, gz, 0.04, 0.226, 0.246, yaw + 0.2, GOLD, T + 0.5, 500);
           box(gx, BASE_Y + 0.28, gz, 0.266, 0.226, 0.04, yaw + 0.2, GOLD, T + 0.5, 500);
           ball(gx, BASE_Y + 0.42, gz, 0.045, 140, GOLD, T + 0.6);
+          const [hx, hz] = P(0.02, 0.14);
+          box(hx, BASE_Y + 0.25, hz, 0.18, 0.16, 0.16, yaw - 0.3, [214, 52, 64], T + 0.4, 1300);
+          box(hx, BASE_Y + 0.25, hz, 0.03, 0.166, 0.166, yaw - 0.3, [240, 240, 250], T + 0.5, 260);
           growIn(g0, 3.3, 0.48, 0.8);
         }
         {
@@ -541,14 +540,22 @@
           growIn(g0, 3.9, 0.15, 0.4);
         }
         {
-          // Snowball pile (back right) and a lone snowball by the sled
+          // A pile of presents (back right) and one by the signpost (back left)
           const g0 = t0.length;
-          const [x, z] = at(325, 1.45);
-          const T = 5.2;
-          for (const [dx, dy, dz] of [[-0.12, 0.09, 0], [0.12, 0.09, 0.02], [0, 0.09, 0.16], [0, 0.24, 0.06]]) ball(x + dx, BASE_Y + dy, z + dz, 0.1, 900, SNOW, T + dy);
-          const [lx, lz] = at(350, 1.6);
-          ball(lx, BASE_Y + 0.08, lz, 0.08, 500, SNOW, T + 0.3);
-          growIn(g0, 3.7, 0.36, 0.6);
+          const gift = (x, y, z, sx, sy, sz, yaw, c, rib, n) => {
+            box(x, y + sy / 2, z, sx, sy, sz, yaw, c, 0, n, c.map((v) => v * 1.12));
+            box(x, y + sy / 2, z, sx * 0.16, sy + 0.006, sz + 0.006, yaw, rib, 0, n * 0.18);
+            box(x, y + sy / 2, z, sx + 0.006, sy + 0.006, sz * 0.16, yaw, rib, 0, n * 0.18);
+            for (const d of [-1, 1]) ball(x + d * 0.05 * Math.cos(yaw), y + sy + 0.04, z - d * 0.05 * Math.sin(yaw), 0.045, 140, rib, 0);
+          };
+          const [px, pz] = at(328, 1.42);
+          gift(px - 0.2, BASE_Y, pz, 0.42, 0.34, 0.38, 0.3, [214, 52, 64], GOLD, 3600);
+          gift(px + 0.24, BASE_Y, pz + 0.06, 0.34, 0.42, 0.32, -0.25, [64, 168, 96], [240, 240, 250], 3400);
+          gift(px - 0.16, BASE_Y + 0.34, pz + 0.02, 0.26, 0.22, 0.24, -0.4, [168, 104, 224], GOLD, 2000);
+          gift(px + 0.06, BASE_Y, pz + 0.3, 0.24, 0.2, 0.22, 0.6, [250, 172, 60], [214, 52, 64], 1600);
+          const [sx2, sz2] = at(206, 1.5);
+          gift(sx2, BASE_Y, sz2, 0.3, 0.26, 0.28, 0.5, [60, 120, 230], [240, 240, 250], 2400);
+          growIn(g0, 3.6, 0.6, 0.9);
         }
 
         // Pre-rotate hero points once by the fixed TREE_ANGLE (no spinning!)
@@ -1404,7 +1411,7 @@
         const loopFade = Math.min(raw < STORY_LOOP ? 1 : smoothstep(0, 0.7, s), 1 - smoothstep(STORY_LOOP - 0.7, STORY_LOOP, s));
         const on = (a, b) => smoothstep(a, b, s);
         const pulse = (a, b, c, d) => smoothstep(a, b, s) * (1 - smoothstep(c, d, s));
-        const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0;
+        const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0; // a click only glitches them
 
         const hum = pulse(0.2, 0.6, 3.2, 3.6) + pulse(17.4, 17.8, 19.6, 20.2);
         const shiver = pulse(3.6, 3.8, 5.0, 5.3) * (1 - on(5.6, 7.2));
@@ -1480,19 +1487,23 @@
         if (gaze > 0.5) { coreLookX = 1; coreLookY = -1.2; errLookX = 0.6; errLookY = -1.2; }
 
         const coreHappy = (pulse(7.6, 7.8, 8.6, 8.8) > 0.5) || (pulse(12.2, 12.4, 13.6, 13.7) > 0.5) || (melt > 0.6 && gaze < 0.5) || pulse(19.0, 19.4, 99, 100) > 0.5;
-        const coreBlush = Math.max(pulse(7.6, 7.8, 9.2, 9.6), hold, lean, clickBoost);
-        const coreMouth = shiver > 0.3 ? "flat" : (hum > 0.5 || gaze > 0.5 || clickBoost > 0.3) ? "open" : "smile";
+        const coreBlush = Math.max(pulse(7.6, 7.8, 9.2, 9.6), hold, lean);
+        const coreMouth = shiver > 0.3 ? "flat" : (hum > 0.5 || gaze > 0.5) ? "open" : "smile";
 
         const restBlink = s > 20 ? ((t % 4.7) > 4.55) : ((t % 4.5) > 4.36);
         const errBlink = sigh > 0.5 || (restBlink && hesitate < 0.1 && stiff < 0.1);
-        const errWide = hesitate > 0.5 || stiff > 0.5 || clickBoost > 0.55;
-        const errSoft = ((melt > 0.5 && gaze < 0.5) || s > 20.5) && stiff < 0.3 && !(clickBoost > 0.55) ? 1 : 0;
-        const errBlush = Math.max(hold * (1 - stiff * 0.5), melt, clickBoost, gaze * 0.6);
-        const errTuck = Math.max(hold * 0.45 * (1 - melt), stiff * 0.6, clickBoost * 0.55);
+        const errWide = hesitate > 0.5 || stiff > 0.5;
+        const errSoft = ((melt > 0.5 && gaze < 0.5) || s > 20.5) && stiff < 0.3 ? 1 : 0;
+        const errBlush = Math.max(hold * (1 - stiff * 0.5), melt, gaze * 0.6);
+        const errTuck = Math.max(hold * 0.45 * (1 - melt), stiff * 0.6);
         const glitchLevel = Math.max(
           clickBoost,
-          pulse(9.6, 9.7, 9.95, 10.1) * 0.45,
-          pulse(13.6, 13.7, 13.95, 14.1) * 0.4,
+          pulse(5.9, 6.0, 6.3, 6.6) * 0.6, // he wraps his scarf round her
+          pulse(9.6, 9.7, 9.95, 10.1) * 0.7, // she offers her hand
+          pulse(11.0, 11.1, 11.6, 12.0) * 0.75, // he takes it
+          pulse(13.6, 13.7, 14.2, 14.5) * 0.9, // she leans on him, he stiffens
+          pulse(14.6, 14.7, 15.0, 15.3) * 0.6, // he melts
+          pulse(17.0, 17.1, 17.4, 17.7) * 0.6, // the star is tied
           (s < 3.6 && t % 7.2 > 7.04) ? 0.3 : 0
         );
 
@@ -1513,6 +1524,9 @@
           notesOn: hum > 0.5,
           errX: errBodyX,
           glitchLevel, clickBoost, loopFade,
+          glitchBoth: Math.max(pulse(11.0, 11.1, 11.6, 12.0), pulse(13.6, 13.7, 14.2, 14.5), clickBoost), // shared moments shake both
+          laLa: Math.max(pulse(0.4, 0.7, 3.0, 3.4), pulse(17.6, 17.9, 19.8, 20.2)),
+          okOk: Math.max(pulse(11.4, 11.7, 13.2, 13.6), pulse(18.2, 18.5, 20.2, 20.6)),
         };
       }
 
@@ -1874,7 +1888,7 @@
             if (src[si + 3] < 128) continue;
             let rx = startX + ox;
             // horizontal glitch slice only on Error!Sans' side
-            if (glitchActive && ox > split && oy >= sliceRow && oy < sliceRow + 4) rx += sliceShift;
+            if (glitchActive && (ox > split || pose.glitchBoth > 0.3) && oy >= sliceRow && oy < sliceRow + 4) rx += sliceShift;
             if (rx < 0 || rx >= COLS) continue;
 
             const cell = ry * COLS + rx;
@@ -2067,6 +2081,7 @@
           const kind = hero.kind;
           const rh = hero.relH;
           const count = hero.count;
+          const fireLight = smoothstep(4.3, 5.4, t) * (0.85 + 0.09 * Math.sin(t * 11) + 0.06 * Math.sin(t * 17.3 + 1.1));
 
           for (let i = 0; i < count; i++) {
             if (t0[i] > t) continue;
@@ -2077,7 +2092,7 @@
             const z0 = pos[pIdx + 2];
 
             const h = rh[i];
-            if (h > 0) x0 += heroSway * h * h;
+            if (h > 0 && kind[i] !== 3) x0 += heroSway * h * h;
 
             const ty = y0 * COS_TILT - z0 * SIN_TILT;
             const tz = y0 * SIN_TILT + z0 * COS_TILT;
@@ -2099,7 +2114,13 @@
               let b = col[pIdx + 2] * shade;
 
               const kd = kind[i];
-              if (kd === 1) {
+              if (kd === 3) {
+                // campfire light on the snow, flickering
+                const w = h * fireLight;
+                r = Math.min(255, r + 190 * w);
+                g = Math.min(255, g + 92 * w);
+                b = Math.min(255, b + 18 * w);
+              } else if (kd === 1) {
                 const twinkle = 0.48 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.17), 2);
                 r = Math.min(255, r * twinkle);
                 g = Math.min(255, g * twinkle);
@@ -2440,7 +2461,7 @@
           // Spawn hearts, humming notes and frosty breath tied to the story beats
           if (!state.paused && dt > 0) {
             const heartGap = pose.s > 20 ? 2.4 : 0.8;
-            if ((pose.heartsOn || pose.clickBoost > 0.3) && t - lastHeartSpawn > heartGap) {
+            if (pose.heartsOn && t - lastHeartSpawn > heartGap) {
               lastHeartSpawn = t;
               const [hx, hy] = toScreen((pose.coreBodyX + pose.errBodyX) * 0.5 + 4, pose.coreBodyY - 24);
               floatingFx.push({
@@ -2528,29 +2549,27 @@
             octx.restore();
           }
 
-          // Click easter egg bubbles: "La La ♪" & "Ok Ok..."
-          if (state.clickTimer > 0) {
-            const bAlpha =
-              Math.min(1, state.clickTimer / 0.6) *
-              Math.min(1, (3.2 - state.clickTimer + 0.35) / 0.35);
+          // Speech bubbles: "La La ♪" while she hums, "Ok Ok..." when he gives in; they jitter with any glitch
+          {
             const gShift = pose.glitchLevel > 0.3 ? Math.sin(t * 70) * 2.4 : 0;
-            drawSpeechBubble(
+            if (pose.laLa > 0.01) drawSpeechBubble(
               octx,
               charBox.x + charBox.w * 0.31,
               charBox.y + charBox.h * 0.12,
               "La La ♪",
               "#e8f0ff",
               "rgba(145, 184, 240, 0.72)",
-              bAlpha
+              pose.laLa * pose.loopFade,
+              pose.glitchBoth > 0.3 ? gShift : 0
             );
-            drawSpeechBubble(
+            if (pose.okOk > 0.01) drawSpeechBubble(
               octx,
               charBox.x + charBox.w * 0.67,
               charBox.y + charBox.h * 0.14,
               "Ok Ok...",
               "#ffe278",
               "rgba(234, 62, 74, 0.76)",
-              bAlpha,
+              pose.okOk * pose.loopFade,
               gShift
             );
           }
