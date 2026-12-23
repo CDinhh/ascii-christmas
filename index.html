@@ -1639,8 +1639,16 @@
           osc.stop(at + dur + 0.1);
         }
       }
-      const humTune = () => [[740, 0.28], [987.8, 0.28], [1244.5, 0.42], [1108.7, 0.24], [987.8, 0.24], [1108.7, 0.6]]
+      const synthHum = () => [[740, 0.28], [987.8, 0.28], [1244.5, 0.42], [1108.7, 0.24], [987.8, 0.24], [1108.7, 0.6]]
         .reduce((at, [f, d]) => (cuteNote(f, at, d, 0.16), at + d), 0);
+      // a recorded voice wins over the synth: drop it in as music/hum.mp3
+      const humClip = new Audio("music/hum.mp3");
+      humClip.volume = 0.5;
+      const humTune = () => {
+        if (!humClip.readyState) return synthHum(); // no file there
+        humClip.currentTime = 0;
+        humClip.play().catch(() => {});
+      };
       // filtered noise, swept between two pitches: wind and cloth
       function swoosh(from, to, dur, vol, delay = 0, q = 1) {
         if (!audioCtx || audioCtx.state !== "running") return;
