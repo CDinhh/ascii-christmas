@@ -150,6 +150,7 @@
       const TREE_H = 2.5;
       const TREE_R = 1.15;
       const BASE_Y = -1.2;
+      const FIRE_X = 0, FIRE_Z = 1.5; // campfire in front of the pair
       const TIERS = 5;
       const TREE_ANGLE = 0.04; // Fixed calm front-facing angle matching the seated pair
       const COS_TREE = Math.cos(TREE_ANGLE);
@@ -522,6 +523,22 @@
           ball(x, BASE_Y + 0.92, z, 0.06, 200, SNOW, T + 0.4);
           ball(x, BASE_Y + 0.06, z, 0.12, 600, SNOW, T + 0.1);
           growIn(g0, 3.5, 1.0, 1.2);
+        }
+        {
+          // Campfire base: a ring of stones and three crossed logs with charred ends
+          const g0 = t0.length;
+          for (let i = 0; i < 11; i++) {
+            const a = (i / 11) * Math.PI * 2;
+            ball(FIRE_X + Math.cos(a) * 0.36, BASE_Y + 0.04, FIRE_Z + Math.sin(a) * 0.3, 0.075, 260, [118, 116, 128], 0);
+          }
+          for (const yaw of [0.35, -0.65, 1.55]) {
+            box(FIRE_X, BASE_Y + 0.07, FIRE_Z, 0.56, 0.08, 0.08, yaw, [104, 66, 40], 0, 1100, [136, 90, 56]);
+            for (const end of [-1, 1]) {
+              const ex = FIRE_X + Math.cos(yaw) * 0.25 * end, ez = FIRE_Z - Math.sin(yaw) * 0.25 * end;
+              box(ex, BASE_Y + 0.07, ez, 0.06, 0.085, 0.085, yaw, [40, 30, 30], 0, 120);
+            }
+          }
+          growIn(g0, 3.9, 0.15, 0.4);
         }
         {
           // Snowball pile (back right) and a lone snowball by the sled
@@ -1086,7 +1103,7 @@
 
         // head moves as one block with a slight tilt
         g.setTransform(ART_SX, 0, 0, ART_SY, 0, 0);
-        g.translate(dx + sh * 15, 0);
+        g.translate(dx + sh * 15, pose.hug * 1.3);
         g.translate(cx, by - 2);
         g.rotate(Math.atan(pose.coreTilt));
         g.scale(1.1, 1.1); // the references draw her head a touch larger than life
@@ -1105,8 +1122,10 @@
           stroke([[cx - 3.4, by - 0.6], [cx - 3.8, by + 1.0]], 0.4, F.sweaterSh);
           stroke([[cx + 3.4, by - 0.6], [cx + 3.8, by + 1.0]], 0.4, F.sweaterSh);
           // hands rest on her knees; the right one later reaches for his
-          vArm({ ...arm, sx: cx - 10.4, sy: by + 6.5, ex: cx - 13.2, ey: by + 15.5, hx: cx - 12.4, hy: by + 25.4, thumb: 1 });
-          vArm({ ...arm, sx: cx + 10.4, sy: by + 6.5, ex: lerp(cx + 13.2, cx + 13, o), ey: lerp(by + 15.5, by + 15.5, o), hx: lerp(cx + 12.4, pose.handX - 1.5, o), hy: lerp(by + 25.4, pose.handY, o), thumb: -1 });
+          // when cold the arms cross over the chest, each hand gripping the other arm
+          const hg = pose.hug;
+          vArm({ ...arm, sx: cx - 10.4, sy: by + 6.5, ex: lerp(cx - 13.2, cx - 9.5, hg), ey: lerp(by + 15.5, by + 14, hg), hx: lerp(cx - 12.4, cx + 7.6, hg), hy: lerp(by + 25.4, by + 8.6, hg), thumb: 1 });
+          vArm({ ...arm, sx: cx + 10.4, sy: by + 6.5, ex: lerp(lerp(cx + 13.2, cx + 13, o), cx + 9.5, hg), ey: lerp(by + 15.5, by + 15.2, hg), hx: lerp(lerp(cx + 12.4, pose.handX - 1.5, o), cx - 7.2, hg), hy: lerp(lerp(by + 25.4, pose.handY, o), by + 10.4, hg), thumb: -1 });
         });
       }
 
@@ -1119,7 +1138,7 @@
         jacket: [42, 38, 54], blue: [40, 80, 190], shirt: [232, 54, 62], trim: [252, 204, 74],
         sleeveBlue: [56, 104, 222], sleeveBlack: [74, 66, 92],
         shorts: [52, 50, 68], shin: [66, 62, 84], shoe: [56, 48, 66], shoeRed: [232, 56, 66],
-        hand: [58, 50, 70], star: [120, 190, 255], starHi: [226, 242, 255],
+        hand: [58, 50, 70], star: [110, 214, 255], starHi: [250, 252, 255],
       };
       const ERR_ARM = { len: 34, r0: 3.0, r1: 2.4, cuff: ERR.trim, hand: ERR.hand };
 
@@ -1321,20 +1340,30 @@
           const pts = [];
           for (let i = 0; i <= n * grow; i++) {
             const k = i / n;
-            pts.push([lerp(tip.x, sx, k) + Math.sin(k * TAU + pose.s * 3) * 1.4 * (1 - k), lerp(tip.y, sy + 6, k)]);
+            pts.push([lerp(tip.x, sx, k) + Math.sin(k * TAU + pose.s * 3) * 1.4 * (1 - k), lerp(tip.y, sy + 9, k)]);
           }
           if (pts.length > 1) stroke(pts, 0.45, rgb(ERR.star, pose.stringAlpha));
         }
         if (pose.star > 0.72) {
+          // pops in a little oversized when he ties it off, then settles; slow spin so it reads as alive
+          const pop = smoothstep(0.72, 0.86, pose.star);
+          const size = pop * (1 + 0.35 * Math.sin(Math.min(1, (pose.star - 0.72) / 0.28) * Math.PI));
+          const spin = pose.s * 0.6;
+          const cy = sy + 4;
+          for (let i = 0; i < 4; i++) {
+            const a = spin * 0.5 + (i * Math.PI) / 4;
+            const L = (4.4 + 1.4 * Math.sin(pose.s * 4 + i)) * size;
+            stroke([[sx - Math.cos(a) * L * 1.5, cy - Math.sin(a) * L * 1.5], [sx + Math.cos(a) * L * 1.5, cy + Math.sin(a) * L * 1.5]], 0.5, rgb(ERR.starHi, 0.85));
+          }
           inked(() => {
             for (let i = 0; i < 10; i++) {
-              const a = -Math.PI / 2 + (i * Math.PI) / 5;
-              const r = i % 2 ? 1.4 : 3.3;
-              g[i ? "lineTo" : "moveTo"](sx + Math.cos(a) * r, sy + 3 + Math.sin(a) * r);
+              const a = -Math.PI / 2 + spin * 0.15 + (i * Math.PI) / 5;
+              const r = (i % 2 ? 2.4 : 5.6) * size;
+              g[i ? "lineTo" : "moveTo"](sx + Math.cos(a) * r, cy + Math.sin(a) * r);
             }
             g.closePath();
-          }, ERR.star, 0.4);
-          flat(() => ell(sx, sy + 3.2, 0.8, 0.8), ERR.starHi);
+          }, ERR.star, 0.5);
+          flat(() => ell(sx, cy + 0.2, 1.9 * size, 1.9 * size), ERR.starHi);
         }
       }
 
@@ -1368,13 +1397,17 @@
       //  5 15.4–20.0 Error pulls a blue string from his fingertip and ties a star; both look up
       const STORY_DELAY = 1.2;
       function getCharacterPose(t, boostTime) {
-        const s = Math.max(0, t - STORY_DELAY);
+        const STORY_LOOP = 26; // story ~21 s + 5 s resting in the final pose, then it replays
+        const raw = Math.max(0, t - STORY_DELAY);
+        const s = raw % STORY_LOOP;
+        const loopFade = Math.min(raw < STORY_LOOP ? 1 : smoothstep(0, 0.7, s), 1 - smoothstep(STORY_LOOP - 0.7, STORY_LOOP, s));
         const on = (a, b) => smoothstep(a, b, s);
         const pulse = (a, b, c, d) => smoothstep(a, b, s) * (1 - smoothstep(c, d, s));
         const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0;
 
         const hum = pulse(0.2, 0.6, 3.2, 3.6) + pulse(17.4, 17.8, 19.6, 20.2);
         const shiver = pulse(3.6, 3.8, 5.0, 5.3) * (1 - on(5.6, 7.2));
+        const hug = pulse(3.5, 4.0, 6.2, 7.0); // cold: she wraps her arms around herself and hunches
         const notice = pulse(4.0, 4.3, 8.6, 9.0);
         const sigh = pulse(4.9, 5.1, 5.4, 5.6);
         const uncross = on(5.4, 6.0);
@@ -1463,7 +1496,7 @@
         );
 
         return {
-          s, hum, shiver, uncross, wrap, scarfDrop, armDown, offer, twitch, hesitate, hold, lean, stiff, melt,
+          s, hum, shiver, hug, uncross, wrap, scarfDrop, armDown, offer, twitch, hesitate, hold, lean, stiff, melt,
           raise, rArmDown, star, stringAlpha, gaze,
           cycle: s,
           coreBodyX, coreBodyY, errBodyX, errBodyY,
@@ -1471,14 +1504,14 @@
           errHeadX: errBodyX, errHeadY,
           coreLean, coreTilt, errLean, coreShake,
           handX, handY, scarfAX, scarfAY, friskNeckX, friskNeckY, scarfEndX, scarfEndY,
-          starX: errBodyX + 15, starY: 2,
+          starX: errBodyX + 17, starY: 3,
           coreLookX, coreLookY, coreHappy, coreBlush, coreMouth,
           errLookX, errLookY, errBlink, errWide, errSoft, errBlush, errTuck,
           surprise: Math.max(pulse(9.6, 9.75, 10.6, 10.9), pulse(13.6, 13.75, 14.2, 14.5)),
           heartsOn: melt > 0.6,
           notesOn: hum > 0.5,
           errX: errBodyX,
-          glitchLevel, clickBoost,
+          glitchLevel, clickBoost, loopFade,
         };
       }
 
@@ -1630,6 +1663,13 @@
           kind: "star",
         });
 
+        {
+          const fy = BASE_Y + 0.25;
+          const fty = fy * COS_TILT - FIRE_Z * SIN_TILT;
+          const ftz = fy * SIN_TILT + FIRE_Z * COS_TILT;
+          const fk = FOCAL / (CAM_DIST - ftz);
+          glowSources.push({ x: HALF_W + FIRE_X * fk, y: HALF_H - fty * fk, radius: 120 * scaleR, r: 255, g: 150, b: 60, intensity: 0.42, kind: "fire" });
+        }
         for (const [lx0, lz] of LAMPS) {
           const lx = lx0 * LAMP_SPREAD;
           const ly = BASE_Y + 1.36;
@@ -1741,7 +1781,7 @@
 
       // Stamp CORE!Frisk × Error!Sans directly into the scene's 4×5 ASCII cell buffer
       function stampCharactersIntoGrid(t, pose) {
-        const charFade = smoothstep(0.6, 1.3, t);
+        const charFade = smoothstep(0.6, 1.3, t) * pose.loopFade;
         if (charFade <= 0.01) return;
 
         // Position seated firmly on the front snowy clearing under the tree trunk
@@ -2121,6 +2161,38 @@
           }
         }
 
+        // 5b) Campfire flames: particles rise, narrow and cool from white-yellow to orange to red, then vanish
+        const fireOn = smoothstep(4.3, 5.4, t);
+        if (fireOn > 0.01) {
+          for (let i = 0; i < 900; i++) {
+            const seed = Math.sin(i * 12.9898) * 43758.5453;
+            const rnd = seed - Math.floor(seed);
+            const life = (t * (0.9 + rnd * 0.9) + rnd * 7.3) % 1;
+            const a = i * 2.399;
+            const spread = 0.2 * (1 - life) * (0.4 + 0.6 * ((i * 0.37) % 1));
+            const flick = Math.sin(t * 9 + i) * 0.03 * life;
+            const x0 = FIRE_X + Math.cos(a) * spread + flick;
+            const z0 = FIRE_Z + Math.sin(a) * spread * 0.8;
+            const y0 = BASE_Y + 0.08 + life * (0.5 + 0.2 * rnd) * fireOn;
+            const ty = y0 * COS_TILT - z0 * SIN_TILT;
+            const tz = y0 * SIN_TILT + z0 * COS_TILT;
+            const k = FOCAL / (CAM_DIST - tz);
+            const cx = Math.floor((HALF_W + x0 * k) / CW);
+            const cy = Math.floor((HALF_H - ty * k) / CH);
+            if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) continue;
+            const cell = cy * COLS + cx;
+            if (tz + 0.4 >= cellZ[cell]) {
+              cellZ[cell] = tz + 0.4;
+              const heat = 1 - life;
+              cellGid[cell] = (i + Math.floor(t * 14)) % 10;
+              cellR[cell] = 255;
+              cellG[cell] = clampByte(60 + 200 * heat * heat);
+              cellB[cell] = clampByte(20 + 150 * Math.pow(heat, 4));
+              cellMode[cell] = 1;
+            }
+          }
+        }
+
         // 6) Stamp CORE!Frisk × Error!Sans directly into the ASCII world!
         stampCharactersIntoGrid(t, pose);
 
@@ -2189,6 +2261,9 @@
           let gx = gl.x;
           if (gl.kind === "lamp" || gl.kind === "pool") {
             intensity *= bgFade * (0.94 + 0.06 * Math.sin(t * 3.8 + gl.x));
+          } else if (gl.kind === "fire") {
+            intensity *= fireOn * (0.82 + 0.1 * Math.sin(t * 11) + 0.08 * Math.sin(t * 17.3 + 1.1));
+            if (intensity <= 0.001) continue;
           } else if (gl.kind === "star") {
             intensity *= 0.88 + 0.16 * Math.sin(t * 2.8);
             gx += heroSway * (FOCAL / CAM_DIST);
@@ -2349,6 +2424,16 @@
 
           // Buffer pixel -> screen point (for FX that must sit on a body part)
           const toScreen = (bx, by) => [charBox.x + (bx / CHAR_W) * charBox.w, charBox.y + (by / CHAR_H) * charBox.h];
+          if (pose.star > 0.72) {
+            const [gx, gy] = toScreen(pose.starX, pose.starY + 4 + Math.sin(pose.s * 1.6) * 0.8);
+            const gr = charBox.pxPerCol * 16 * (0.9 + 0.1 * Math.sin(t * 3));
+            const glow = octx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+            const a = 0.42 * smoothstep(0.72, 0.9, pose.star) * pose.loopFade;
+            glow.addColorStop(0, `rgba(150,225,255,${a})`);
+            glow.addColorStop(1, "rgba(150,225,255,0)");
+            octx.fillStyle = glow;
+            octx.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
+          }
 
           // Spawn hearts, humming notes and frosty breath tied to the story beats
           if (!state.paused && dt > 0) {
