@@ -1612,35 +1612,41 @@
       const glitchZap = () => {
         for (let i = 0; i < 14; i++) tone("sawtooth", 80 + Math.random() * 1500, 0.045, 0.1, i * 0.05);
       };
-      const starChime = () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone("sine", f, 0.5, 0.14, i * 0.09));
+      const starChime = () => [987.8, 1244.5, 1480, 1975.5].forEach((f, i) => tone("sine", f, 0.5, 0.14, i * 0.09));
 
       const touchDing = () => {
         tone("triangle", 988, 0.18, 0.2);
         tone("triangle", 1480, 0.5, 0.18, 0.11);
       };
 
-      // Frisk humming: a soft little tune, each note with a gentle vibrato
-      function humNote(freq, delay, dur) {
+      // Frisk humming "mm-mm": one closed-mouth voice sliding from note to note, in B major like the music
+      function humTune() {
         if (!audioCtx || audioCtx.state !== "running") return;
-        const at = audioCtx.currentTime + delay;
-        const osc = audioCtx.createOscillator(), vib = audioCtx.createOscillator();
-        const depth = audioCtx.createGain(), gain = audioCtx.createGain();
-        osc.frequency.value = freq;
-        vib.frequency.value = 5.5;
-        depth.gain.value = freq * 0.012;
+        let at = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator(), vib = audioCtx.createOscillator(), depth = audioCtx.createGain();
+        const mouth = audioCtx.createBiquadFilter(), gain = audioCtx.createGain();
+        const start = at;
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(370, at);
+        mouth.type = "lowpass";
+        mouth.frequency.value = 750;
+        vib.frequency.value = 5;
+        depth.gain.value = 3;
         vib.connect(depth).connect(osc.frequency);
         gain.gain.setValueAtTime(0.001, at);
-        gain.gain.linearRampToValueAtTime(0.16, at + 0.09);
-        gain.gain.setValueAtTime(0.16, at + dur * 0.65);
-        gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
-        osc.connect(gain).connect(audioCtx.destination);
+        for (const [freq, dur] of [[370, 0.45], [415.3, 0.4], [493.9, 0.65], [415.3, 0.4], [370, 0.8]]) {
+          osc.frequency.setTargetAtTime(freq, at, 0.035);
+          gain.gain.setTargetAtTime(0.3, at, 0.05); // each "mm" swells
+          gain.gain.setTargetAtTime(0.06, at + dur * 0.75, 0.05); // and dips before the next
+          at += dur;
+        }
+        gain.gain.setTargetAtTime(0.001, at - 0.15, 0.08);
+        osc.connect(mouth).connect(gain).connect(audioCtx.destination);
         for (const o of [osc, vib]) {
-          o.start(at);
-          o.stop(at + dur);
+          o.start(start);
+          o.stop(at + 0.3);
         }
       }
-      const humTune = () => [[659.3, 0.55], [784, 0.45], [880, 0.6], [784, 0.45], [659.3, 0.9]]
-        .reduce((at, [f, d]) => (humNote(f, at, d), at + d * 0.92), 0);
       // filtered noise, swept between two pitches: wind and cloth
       function swoosh(from, to, dur, vol, delay = 0, q = 1) {
         if (!audioCtx || audioCtx.state !== "running") return;
@@ -1665,12 +1671,12 @@
         swoosh(350, 900, 1.6, 0.3, 0, 4);
         for (const start of [0.25, 0.95]) for (let i = 0; i < 7; i++) tone("square", i % 2 ? 2100 : 1700, 0.025, 0.05, start + i * 0.065);
       };
-      // the scarf: cloth sliding across, then a warm chord once it settles round her
+      // the scarf: cloth sliding across, then a soft pat as it settles round her
       const scarfSfx = () => {
         swoosh(1800, 500, 0.9, 0.22);
         swoosh(900, 2400, 0.8, 0.16, 1.0);
       };
-      const warmChord = () => [523.3, 659.3, 784].forEach((f, i) => tone("sine", f, 0.9, 0.1, i * 0.08));
+      const scarfPat = () => swoosh(320, 140, 0.2, 0.35);
 
       let lastS = 0, lastA = 0, lastB = 0;
       function playStorySfx(pose) {
@@ -1678,7 +1684,7 @@
         if (crossed(0.3) || crossed(21.3)) humTune();
         if (crossed(3.7)) shiverSfx();
         if (crossed(5.9)) scarfSfx();
-        if (crossed(8.0)) warmChord();
+        if (crossed(8.0)) scarfPat();
         if (crossed(TOUCH)) touchDing();
         if (crossed(14.8)) glitchZap();
         if (crossed(20.7)) starChime();
