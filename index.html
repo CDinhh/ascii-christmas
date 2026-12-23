@@ -1783,52 +1783,31 @@
           osc.stop(at + dur + 0.1);
         }
       }
-      // Her theme: a short lullaby of its own in B major, celesta over a rolled harp, in a snowy echo.
-      // [eighth, pitch in semitones above B4, length]; the second phrase answers the first and climbs to the star
-      const THEME = [
-        [[0, 7, 1], [1, 12, 1], [2, 16, 1], [3, 14, 2], [5, 9, 1], [6, 12, 1], [7, 14, 1], [8, 19, 3], [11, 16, 1], [12, 12, 4]],
-        [[0, 7, 1], [1, 12, 1], [2, 16, 1], [3, 19, 2], [5, 16, 1], [6, 21, 1], [7, 19, 1], [8, 24, 5]],
-      ];
-      const HARP = [[0, [-12, -5, 0, 4]], [3, [-15, -8, -3, 0]], [6, [-8, -5, 0, 4]], [8, [-17, -5, 2, 7]], [12, [-12, -5, 0, 4]]];
-      let echo = null;
-      function herTheme(phrase) {
-        if (!audioCtx || audioCtx.state !== "running") return;
-        if (!echo) {
-          const len = Math.floor(audioCtx.sampleRate * 2.2);
-          const room = audioCtx.createBuffer(2, len, audioCtx.sampleRate);
-          for (let c = 0; c < 2; c++) {
-            const d = room.getChannelData(c);
-            for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-          }
-          echo = audioCtx.createConvolver();
-          echo.buffer = room;
-          const wet = audioCtx.createGain();
-          wet.gain.value = 0.35;
-          echo.connect(wet).connect(audioCtx.destination);
-        }
-        const EIGHTH = 0.205, start = audioCtx.currentTime + 0.05;
-        const pluck = (semis, at, ring, vol, partials) => {
-          for (const [mult, level, decay] of partials) {
-            const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-            osc.frequency.value = 493.88 * 2 ** (semis / 12) * mult;
-            gain.gain.setValueAtTime(0.0001, at);
-            gain.gain.linearRampToValueAtTime(vol * level, at + 0.006);
-            gain.gain.exponentialRampToValueAtTime(0.0001, at + ring * decay);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            gain.connect(echo);
-            osc.start(at);
-            osc.stop(at + ring * decay);
-          }
-        };
-        for (const [beat, semis, len] of THEME[phrase]) {
-          const at = start + beat * EIGHTH + (Math.random() - 0.5) * 0.014; // played by hand, not by a clock
-          pluck(semis, at, 0.9 + len * 0.3, len > 1 ? 0.15 : 0.115, [[1, 1, 1], [2, 0.22, 0.5], [4, 0.12, 0.18]]);
-        }
-        for (const [beat, chord] of HARP) {
-          if (phrase && beat > 8) continue;
-          chord.forEach((semis, i) => pluck(semis, start + beat * EIGHTH + i * 0.045, 1.5, 0.05, [[1, 1, 1], [2, 0.3, 0.4]]));
-        }
+      // Her humming: one clip cut at its own pauses into four phrases; every call sings the next one
+      const HUM_PHRASES = [[0.25, 3.65], [3.85, 7.25], [8.4, 11.55], [11.8, 15.35]]; // seconds in the file
+      let humClip = null, humStep = 0, humVoice = null;
+      fetch("music/humming.mp3")
+        .then((res) => res.arrayBuffer())
+        .then((data) => new OfflineAudioContext(1, 1, 44100).decodeAudioData(data))
+        .then((clip) => { humClip = clip; })
+        .catch(() => {}); // no clip: the scene just stays without her voice
+      function stopHum() {
+        if (!humVoice) return;
+        humVoice.gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.03);
+        humVoice.src.stop(audioCtx.currentTime + 0.2);
+        humVoice = null;
+      }
+      function humNext() {
+        if (!humClip || !audioCtx || audioCtx.state !== "running") return;
+        stopHum();
+        const [from, to] = HUM_PHRASES[humStep++ % HUM_PHRASES.length];
+        const src = audioCtx.createBufferSource(), gain = audioCtx.createGain();
+        src.buffer = humClip;
+        gain.gain.value = 1.3;
+        src.connect(gain).connect(audioCtx.destination);
+        src.start(0, from, to - from);
+        humVoice = { src, gain };
+        state.humLeft = to - from;
       }
       // filtered noise, swept between two pitches: wind and cloth
       function swoosh(from, to, dur, vol, delay = 0, q = 1) {
@@ -1886,8 +1865,8 @@
       let lastS = 0, lastA = 0, lastB = 0;
       function playStorySfx(pose) {
         const crossed = (at) => lastS < at && pose.s >= at;
-        if (crossed(0.3)) herTheme(0);
-        if (crossed(21.3)) herTheme(1);
+        if (crossed(0.2)) humNext();
+        if (crossed(21.2)) humNext();
         if (crossed(3.7)) shiverSfx();
         if (crossed(5.9)) scarfSfx();
         if (crossed(8.0)) scarfPat();
@@ -1902,7 +1881,7 @@
       }
 
       // Story (plays once, then rests in the cozy final state; Replay restarts it):
-      //  1  0.0–3.6  Frisk hums and sways, Error sits arms crossed, glances at her
+      //  1  0.0–3.6  Frisk hums and sways, Error sits with his hands on his lap, glances at her
       //  2  3.6–8.4  Frisk shivers; Error notices, sighs, wraps his scarf end around her neck
       //  3  8.4–12.4 Frisk offers her hand; Error freezes (!) then slowly lays his hand on hers
       //  4 12.4–19.4 Frisk leans on him and says "I love you"; Error glitches from shyness,
@@ -1911,16 +1890,16 @@
       const SCENE_READY = 5.6; // tree, props and campfire are all up before the pair appears
       const STORY_DELAY = SCENE_READY + 0.8;
       const TOUCH = 12.0; // story second when his hand lands on hers
-      function getCharacterPose(t, boostTime) {
+      function getCharacterPose(t, boostTime, humLevel = 0) {
         const STORY_LOOP = 30; // story ~25 s + 5 s resting in the final pose, then it replays
         const raw = Math.max(0, t - STORY_DELAY);
         const s = raw % STORY_LOOP;
         const loopFade = Math.min(raw < STORY_LOOP ? 1 : smoothstep(0, 0.7, s), 1 - smoothstep(STORY_LOOP - 0.7, STORY_LOOP, s));
         const on = (a, b) => smoothstep(a, b, s);
         const pulse = (a, b, c, d) => smoothstep(a, b, s) * (1 - smoothstep(c, d, s));
-        const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0; // a click only glitches them
+        const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0; // a click on him glitches him
 
-        const hum = pulse(0.2, 0.6, 3.2, 3.6) + pulse(21.2, 21.6, 23.4, 24.0);
+        const hum = Math.max(pulse(0.2, 0.6, 3.2, 3.6), pulse(21.2, 21.6, 24.2, 24.6), humLevel);
         const shiver = pulse(3.6, 3.8, 5.0, 5.3) * (1 - on(5.6, 7.2));
         const hug = pulse(3.5, 4.0, 6.2, 7.0); // cold: she wraps her arms around herself and hunches
         const notice = pulse(4.0, 4.3, 8.6, 9.0);
@@ -3395,7 +3374,7 @@
 
           // Speech bubbles type themselves out once the two are leaning together; his jitters and garbles with the glitch
           if (!state.paused && dt > 0) playStorySfx(pose);
-          bgmEl.volume = 0.8 * (1 - 0.55 * Math.min(1, pose.hum)); // the music steps back while she hums
+          bgmEl.volume = 0.8 * (1 - 0.65 * pose.hum); // the music steps back while she hums
           {
             const gShift = pose.glitchLevel > 0.3 ? Math.sin(t * 70) * 2.4 : 0;
             if (pose.loveA > 0.01) drawSpeechBubble(
@@ -3441,6 +3420,8 @@
         paused: false,
         started: false, // the story waits behind the start screen
         clickTimer: 0,
+        humLeft: 0, // seconds of humming still to play, and how far she is into the humming pose (0..1)
+        humLevel: 0,
         last: performance.now(),
       };
 
@@ -3450,6 +3431,8 @@
 
       function replay() {
         state.t = 0;
+        stopHum();
+        state.humLeft = 0;
         floatingFx.length = 0;
         lastHeartSpawn = -10;
         lastNoteSpawn = -10;
@@ -3477,9 +3460,14 @@
           py >= charBox.y - 16 &&
           py <= charBox.y + charBox.h + 16;
         if (hit) {
-          state.clickTimer = 3.2;
           unlockAudio();
-          glitchZap();
+          const pose = getCharacterPose(state.t, 0);
+          if (((px - charBox.x) / charBox.w) * CHAR_W < (pose.coreBodyX + pose.errBodyX) / 2 + 4) {
+            humNext();
+          } else {
+            state.clickTimer = 3.2;
+            glitchZap();
+          }
         }
       });
 
@@ -3497,7 +3485,7 @@
       }
 
       function render(t, dt) {
-        const pose = getCharacterPose(t, state.clickTimer);
+        const pose = getCharacterPose(t, state.clickTimer, state.humLevel);
         renderAsciiScene(t, pose);
         renderOverlay(t, dt, pose);
       }
@@ -3507,6 +3495,8 @@
         state.last = now;
         if (dt > 0.1) dt = 0.1;
 
+        state.humLeft = Math.max(0, state.humLeft - dt);
+        state.humLevel = Math.min(1, Math.max(0, state.humLevel + (state.humLeft > 0.3 ? dt : -dt) / 0.35));
         if (!state.paused) {
           if (state.started) state.t += dt;
           if (state.clickTimer > 0) state.clickTimer = Math.max(0, state.clickTimer - dt);
