@@ -299,20 +299,6 @@
           }
         };
 
-        // Snow around the tree: the same blue-grey as the open ground, thinning out at the edge so there
-        // is no bright ring; kind 3 points carry how much campfire light reaches them (warmed every frame)
-        for (let i = 0; i < 56000; i++) {
-          const r = 1.95 * Math.sqrt(rng.rand());
-          if (r > 1.35 && rng.rand() < (r - 1.35) / 0.6) continue;
-          const a = rng.rand() * Math.PI * 2;
-          const x = r * Math.cos(a);
-          const z = r * Math.sin(a);
-          const base = 118 + rng.rand() * 26 - r * 14;
-          const d = Math.hypot(x - FIRE_X, z - FIRE_Z);
-          const light = Math.pow(Math.max(0, 1 - d / 1.9), 1.6);
-          push(x, BASE_Y - 0.02, z, base * 0.78, base * 0.88, base * 1.08, r * 0.3, 3, light);
-        }
-
         // Trunk
         for (let i = 0; i < 280; i++) {
           const h = rng.rand();
@@ -2090,7 +2076,7 @@
             const z0 = pos[pIdx + 2];
 
             const h = rh[i];
-            if (h > 0 && kind[i] !== 3) x0 += heroSway * h * h;
+            if (h > 0) x0 += heroSway * h * h;
 
             const ty = y0 * COS_TILT - z0 * SIN_TILT;
             const tz = y0 * SIN_TILT + z0 * COS_TILT;
