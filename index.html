@@ -59,16 +59,6 @@
       cursor: pointer;
     }
 
-    #bgm {
-      position: fixed;
-      left: 0;
-      bottom: 0;
-      width: 2px;
-      height: 2px;
-      opacity: 0;
-      pointer-events: none;
-    }
-
   </style>
 </head>
 <body>
@@ -77,7 +67,6 @@
     <canvas id="overlay" aria-label="Full ASCII Christmas tree winter scene with CORE!Frisk and Error!Sans sitting together under the tree"></canvas>
   </div>
 
-  <div id="bgm" aria-hidden="true"></div>
 
   <script>
     (() => {
@@ -789,30 +778,37 @@
         skin: [238, 230, 248], skinSh: [204, 194, 226],
         eye: [24, 26, 46], eyeHi: [96, 106, 160], dot: [110, 175, 240],
         sweater: [126, 117, 142], sweaterSh: [104, 96, 122], stripe: [192, 192, 220], collar: [140, 130, 156], cuff: [148, 139, 164],
-        shorts: [40, 38, 52], shoe: [34, 32, 44], shoeHi: [96, 92, 116],
+        shorts: [40, 38, 52], shoe: [20, 18, 24], shoeHi: [64, 62, 74],
         blush: [255, 130, 160], mouth: [90, 52, 74], tongue: [228, 122, 142],
       };
 
-      // Sitting on the snow: shorts and shoes on the ground; shins and knees are drawn in front of the sweater
+      // Sitting on the snow behind the crossed legs: only the shorts show under the sweater hem
       function vFriskLegs(pose) {
         const F = FRISK;
         const cx = pose.coreBodyX;
         const by = pose.coreBodyY;
-        inked(() => poly([[cx - 11.5, by + 21], [cx + 11.5, by + 21], [cx + 12.5, by + 31.5], [cx - 12.5, by + 31.5]]), F.shorts);
-        for (const s of [-1, 1]) {
-          inked(() => ell(cx + s * 6.4, by + 32.4, 3.7, 2.2), F.shoe);
-          stroke([[cx + s * 6.4 - 2.2, by + 31.6], [cx + s * 6.4 + 0.6, by + 31.3]], 0.45, F.shoeHi);
-        }
+        inked(() => g.roundRect(cx - 10.5, by + 20, 21, 7, 2.5), F.shorts);
       }
 
+      // Cross-legged on the snow, like him: thighs run out to knees resting on the ground, shins cross
+      // in front, each black shoe tucked under the opposite knee
       function vFriskKnees(pose) {
         const F = FRISK;
         const cx = pose.coreBodyX;
         const by = pose.coreBodyY;
         for (const s of [-1, 1]) {
-          limb([[cx + s * 5, by + 16.5], [cx + s * 6, by + 30.4]], 1.9, F.skin);
-          inked(() => ell(cx + s * 4.9, by + 16.2, 2.7, 2.4), F.skin);
-          flat(() => ell(cx + s * 5.3, by + 21, 1.3, 3.6), F.skinSh);
+          inked(() => ell(cx - s * 8.6, by + 30.4, 3.4, 1.9, s * 0.25), F.shoe);
+          stroke([[cx - s * 8.6 - 1.8, by + 29.6], [cx - s * 8.6 + 0.6, by + 29.3]], 0.5, F.shoeHi);
+        }
+        for (const s of [-1, 1]) limb([[cx + s * 4.6, by + 25.2], [cx + s * 13.2, by + 27.4]], 2.7, F.skin); // thighs
+        for (const s of [1, -1]) {
+          // shins: right one behind, left one in front
+          limb([[cx + s * 13.4, by + 28.4], [cx - s * 5.6, by + 30]], 2.2, F.skin);
+          stroke([[cx + s * 11.8, by + 30.2], [cx - s * 4.6, by + 31.4]], 0.6, F.skinSh);
+        }
+        for (const s of [-1, 1]) {
+          inked(() => ell(cx + s * 13.4, by + 27.8, 2.9, 2.5), F.skin);
+          flat(() => ell(cx + s * 13.9, by + 29, 1.6, 0.8), F.skinSh);
         }
       }
 
@@ -994,16 +990,16 @@
         vFriskKnees(pose);
 
         const o = pose.offer;
-        const arm = { len: 40, r0: 2.4, r1: 2.1, sleeve: F.sweater, cuff: F.cuff, hand: F.skin };
+        const arm = { len: 40, r0: 2.3, r1: 2.1, sleeve: F.sweaterSh, cuff: F.cuff, hand: F.skin };
         leaned(() => {
           // big folded turtleneck
           inked(() => g.roundRect(cx - 6.8, by - 1.2, 13.6, 4.8, 2.2), F.collar);
           curve(cx - 5.2, by + 1.2, cx, by + 3.2, cx + 5.2, by + 1.2, 0.45, INK);
           stroke([[cx - 3.4, by - 0.6], [cx - 3.8, by + 1.0]], 0.4, F.sweaterSh);
           stroke([[cx + 3.4, by - 0.6], [cx + 3.8, by + 1.0]], 0.4, F.sweaterSh);
-          // arms hang along the sides, hands rest on the lap; the right one reaches for his
-          vArm({ ...arm, sx: cx - 10, sy: by + 6.5, ex: cx - 12, ey: by + 12.5, hx: cx - 4.4, hy: by + 13.2, thumb: -1 });
-          vArm({ ...arm, sx: cx + 10, sy: by + 6.5, ex: lerp(cx + 12, cx + 12.8, o), ey: lerp(by + 12.5, by + 15, o), hx: lerp(cx + 4.4, pose.handX - 1.5, o), hy: lerp(by + 13.2, pose.handY, o), thumb: 1 });
+          // hands rest on her knees; the right one later reaches for his
+          vArm({ ...arm, sx: cx - 10.4, sy: by + 6.5, ex: cx - 13.2, ey: by + 15.5, hx: cx - 12.4, hy: by + 25.4, thumb: 1 });
+          vArm({ ...arm, sx: cx + 10.4, sy: by + 6.5, ex: lerp(cx + 13.2, cx + 13, o), ey: lerp(by + 15.5, by + 15.5, o), hx: lerp(cx + 12.4, pose.handX - 1.5, o), hy: lerp(by + 25.4, pose.handY, o), thumb: -1 });
         });
       }
 
@@ -1196,14 +1192,15 @@
           const n = Math.max(1, Math.ceil(12 * k2));
           for (let i = 1; i <= n; i++) pts.push(scarfPath(pose, 1, (k2 * i) / n));
         }
-        limb(pts, 2.4, E.scarf);
-        stroke(pts.map(([x, y]) => [x, y - 1.1]), 0.55, E.scarfHi);
+        limb(pts, 3.5, E.scarf); // as thick as the wrap around his own neck
+        stroke(pts.map(([x, y]) => [x, y + 1.6]), 0.9, E.scarfSh);
+        stroke(pts.map(([x, y]) => [x, y - 1.5]), 0.7, E.scarfHi);
         if (pose.scarfDrop > 0.01) {
           const ex = pose.friskNeckX - 7;
           const ey = pose.friskNeckY - 1;
           const len = 6.5 * pose.scarfDrop;
-          limb([[ex, ey], [ex + 1.5, ey + len]], 2.4, E.scarf);
-          for (const f of [-1.6, 0, 1.6]) stroke([[ex + 1.5 + f, ey + len + 2.4], [ex + 1.5 + f * 1.1, ey + len + 3.8]], 0.6, E.scarfSh);
+          limb([[ex, ey], [ex + 1.5, ey + len]], 3.3, E.scarf);
+          for (const f of [-2.2, -0.7, 0.8, 2.3]) stroke([[ex + 1.5 + f, ey + len + 3.2], [ex + 1.5 + f * 1.1, ey + len + 4.8]], 0.7, E.scarfSh);
         }
       }
 
@@ -1292,17 +1289,26 @@
 
         const coreBob = Math.sin(t * 2.0) * 0.5;
         const errBob = Math.sin(t * 2.0 + 1.2) * 0.45;
-        const close = Math.max(hold * 0.6, lean);
+        // Scooting closer happens in little hops (lift, shift, settle), never a slide:
+        // she shuffles over three times before leaning on him, he shuffles once when he melts
+        const hops = (a, b, n) => {
+          const u = Math.min(n, Math.max(0, ((s - a) / (b - a)) * n));
+          const i = Math.min(n - 1, Math.floor(u));
+          const f = u - i;
+          return { k: (i + smoothstep(0.15, 0.85, f)) / n, lift: u > 0 && u < n ? Math.sin(f * Math.PI) : 0 };
+        };
+        const coreHop = hops(12.3, 13.5, 3);
+        const errHop = hops(14.5, 15.2, 1);
 
-        const coreBodyX = lerp(47.0, 53.0, close);
-        const errBodyX = lerp(94.0, 89.0, close);
-        const coreBodyY = 57.0 + coreBob * 0.6; // seated on the snow, knees drawn up
-        const errBodyY = 43.5 + errBob * 0.6;
+        const coreBodyX = 47.0 + 7.0 * coreHop.k;
+        const errBodyX = 94.0 - 4.0 * errHop.k;
+        const coreBodyY = 57.0 + coreBob * 0.6 - coreHop.lift * 1.4; // seated cross-legged on the snow
+        const errBodyY = 43.5 + errBob * 0.6 - errHop.lift * 1.6;
         const coreShake = shiver > 0.3 ? Math.sin(t * 46) * 0.7 : 0;
         const humSway = Math.sin(s * 3.2) * 0.05 * hum;
-        const coreLean = humSway * 1.8 + lean * 0.36;
+        const coreLean = humSway * 1.8 + lean * 0.36 + coreHop.lift * 0.08;
         const coreTilt = humSway * 0.8 + lean * 0.1;
-        const errLean = -0.03 * stiff + -0.05 * melt * (1 - stiff) + (hesitate > 0.3 ? -0.02 : 0);
+        const errLean = -0.03 * stiff + -0.05 * melt * (1 - stiff) + (hesitate > 0.3 ? -0.02 : 0) - errHop.lift * 0.04;
 
         const handX = (coreBodyX + errBodyX) * 0.5;
         const handY = 78.0;
@@ -2422,65 +2428,37 @@
       requestAnimationFrame(frame);
     })();
 
-    // Background music: "Undertale - His Theme (Orchestral Cover)" by Osirois Music, streamed with
-    // the YouTube player from 0:04 and looped. Browsers block sound until the first click/tap/key.
+    // Background music: "Undertale - His Theme (Orchestral Cover)" by Osirois Music (YouTube GKiz8SvAqsY),
+    // skipping its first 4 s and looping. Browsers only allow sound after the first click/tap/key.
     (() => {
-      const VIDEO = "GKiz8SvAqsY";
       const START = 4;
-      let player = null;
-      let ready = false;
-      let started = false;
+      const bgm = new Audio("music/bgm.m4a");
+      bgm.preload = "auto";
+      bgm.volume = 0.6;
       let on = true;
-
-      const apply = () => {
-        if (!ready || !started) return;
-        if (on) player.playVideo();
-        else player.pauseVideo();
+      const play = () => {
+        if (!on) return;
+        if (bgm.currentTime < START) bgm.currentTime = START;
+        bgm.play().catch(() => {});
       };
-      const setOn = (next) => {
-        on = next;
-        apply();
-      };
-
-      window.onYouTubeIframeAPIReady = () => {
-        player = new YT.Player("bgm", {
-          videoId: VIDEO,
-          playerVars: { start: START, controls: 0, disablekb: 1, playsinline: 1, rel: 0 },
-          events: {
-            onReady: () => {
-              ready = true;
-              player.setVolume(60);
-              apply();
-            },
-            onStateChange: (e) => {
-              if (e.data === YT.PlayerState.ENDED) {
-                player.seekTo(START, true);
-                player.playVideo();
-              }
-            },
-          },
-        });
-      };
-      const tag = document.createElement("script");
-      tag.src = "https://www.youtube.com/iframe_api";
-      document.head.appendChild(tag);
-
-      const firstGesture = (e) => {
-        if (started) return;
-        started = true;
-        apply();
+      bgm.addEventListener("ended", () => {
+        bgm.currentTime = START;
+        play();
+      });
+      play(); // works straight away where autoplay is allowed
+      const firstGesture = () => {
+        if (bgm.paused) play();
+        window.removeEventListener("pointerdown", firstGesture);
       };
       window.addEventListener("pointerdown", firstGesture);
-      window.addEventListener("keydown", firstGesture);
       window.addEventListener("keydown", (e) => {
-        if (e.key === "m" || e.key === "M") setOn(!on);
-      });
-      // Replay restarts the song with the story
-      const restart = () => {
-        if (ready && started && on) player.seekTo(START, true);
-      };
-      window.addEventListener("keydown", (e) => {
-        if (e.key === "r" || e.key === "R") restart();
+        if (e.key === "m" || e.key === "M") {
+          on = !on;
+          on ? play() : bgm.pause();
+        } else if (e.key === "r" || e.key === "R") {
+          bgm.currentTime = START; // replay restarts the song with the story
+          play();
+        } else if (bgm.paused) play();
       });
     })();
   </script>
