@@ -1606,8 +1606,8 @@
         osc.start(at);
         osc.stop(at + dur);
       }
-      // robot talk: one blip per typed letter, high and soft for Frisk, low and buzzy for Error
-      const blipA = () => tone("triangle", 620 + Math.random() * 90, 0.07, 0.22);
+      // robot talk: one blip per typed letter, a small chirp for Frisk, low and buzzy for Error
+      const blipA = () => cuteNote([987.8, 1108.7, 1244.5][(Math.random() * 3) | 0], 0, 0.09, 0.16);
       const blipB = () => tone("square", 190 + Math.random() * 60, 0.06, 0.12);
       const glitchZap = () => {
         for (let i = 0; i < 14; i++) tone("sawtooth", 80 + Math.random() * 1500, 0.045, 0.1, i * 0.05);
@@ -1619,34 +1619,28 @@
         tone("triangle", 1480, 0.5, 0.18, 0.11);
       };
 
-      // Frisk humming "mm-mm": one closed-mouth voice sliding from note to note, in B major like the music
-      function humTune() {
+      // Frisk's voice: high and light, every note scoops up into pitch like a little "la~", in B major
+      function cuteNote(freq, delay, dur, vol) {
         if (!audioCtx || audioCtx.state !== "running") return;
-        let at = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator(), vib = audioCtx.createOscillator(), depth = audioCtx.createGain();
-        const mouth = audioCtx.createBiquadFilter(), gain = audioCtx.createGain();
-        const start = at;
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(370, at);
-        mouth.type = "lowpass";
-        mouth.frequency.value = 750;
-        vib.frequency.value = 5;
-        depth.gain.value = 3;
-        vib.connect(depth).connect(osc.frequency);
+        const at = audioCtx.currentTime + delay;
+        const gain = audioCtx.createGain();
         gain.gain.setValueAtTime(0.001, at);
-        for (const [freq, dur] of [[370, 0.45], [415.3, 0.4], [493.9, 0.65], [415.3, 0.4], [370, 0.8]]) {
-          osc.frequency.setTargetAtTime(freq, at, 0.035);
-          gain.gain.setTargetAtTime(0.3, at, 0.05); // each "mm" swells
-          gain.gain.setTargetAtTime(0.06, at + dur * 0.75, 0.05); // and dips before the next
-          at += dur;
-        }
-        gain.gain.setTargetAtTime(0.001, at - 0.15, 0.08);
-        osc.connect(mouth).connect(gain).connect(audioCtx.destination);
-        for (const o of [osc, vib]) {
-          o.start(start);
-          o.stop(at + 0.3);
+        gain.gain.linearRampToValueAtTime(vol, at + 0.025);
+        gain.gain.setTargetAtTime(vol * 0.55, at + 0.05, dur * 0.3);
+        gain.gain.setTargetAtTime(0.001, at + dur * 0.8, dur * 0.08);
+        gain.connect(audioCtx.destination);
+        for (const [mult, level] of [[1, 1], [2, 0.18]]) { // a touch of the octave makes it sound like a voice
+          const osc = audioCtx.createOscillator(), part = audioCtx.createGain();
+          part.gain.value = level;
+          osc.frequency.setValueAtTime(freq * mult * 0.9, at);
+          osc.frequency.exponentialRampToValueAtTime(freq * mult, at + 0.07);
+          osc.connect(part).connect(gain);
+          osc.start(at);
+          osc.stop(at + dur + 0.1);
         }
       }
+      const humTune = () => [[740, 0.28], [987.8, 0.28], [1244.5, 0.42], [1108.7, 0.24], [987.8, 0.24], [1108.7, 0.6]]
+        .reduce((at, [f, d]) => (cuteNote(f, at, d, 0.16), at + d), 0);
       // filtered noise, swept between two pitches: wind and cloth
       function swoosh(from, to, dur, vol, delay = 0, q = 1) {
         if (!audioCtx || audioCtx.state !== "running") return;
