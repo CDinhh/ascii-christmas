@@ -62,6 +62,7 @@
   </style>
 </head>
 <body>
+  <audio id="bgm" src="music/bgm.m4a" autoplay loop preload="auto"></audio>
   <div class="viewport">
     <canvas id="scene" aria-hidden="true"></canvas>
     <canvas id="overlay" aria-label="Full ASCII Christmas tree winter scene with CORE!Frisk and Error!Sans sitting together under the tree"></canvas>
@@ -2429,37 +2430,14 @@
     })();
 
     // Background music: "Undertale - His Theme (Orchestral Cover)" by Osirois Music (YouTube GKiz8SvAqsY),
-    // skipping its first 4 s and looping. Browsers only allow sound after the first click/tap/key.
+    // with its first 4 s cut from the file. It autoplays and loops for good; where the browser holds back
+    // sound until the visitor interacts, it starts on the very first click, tap or key.
     (() => {
-      const START = 4;
-      const bgm = new Audio("music/bgm.m4a");
-      bgm.preload = "auto";
+      const bgm = document.getElementById("bgm");
       bgm.volume = 0.6;
-      let on = true;
-      const play = () => {
-        if (!on) return;
-        if (bgm.currentTime < START) bgm.currentTime = START;
-        bgm.play().catch(() => {});
-      };
-      bgm.addEventListener("ended", () => {
-        bgm.currentTime = START;
-        play();
-      });
-      play(); // works straight away where autoplay is allowed
-      const firstGesture = () => {
-        if (bgm.paused) play();
-        window.removeEventListener("pointerdown", firstGesture);
-      };
-      window.addEventListener("pointerdown", firstGesture);
-      window.addEventListener("keydown", (e) => {
-        if (e.key === "m" || e.key === "M") {
-          on = !on;
-          on ? play() : bgm.pause();
-        } else if (e.key === "r" || e.key === "R") {
-          bgm.currentTime = START; // replay restarts the song with the story
-          play();
-        } else if (bgm.paused) play();
-      });
+      const play = () => bgm.paused && bgm.play().catch(() => {});
+      play();
+      for (const ev of ["pointerdown", "keydown", "touchend"]) window.addEventListener(ev, play, { capture: true });
     })();
   </script>
 </body>
