@@ -534,52 +534,85 @@
           for (const d of [-1, 1]) ball(x + d * 0.055 * cyaw, y + sy + 0.045, z - d * 0.055 * syaw, 0.048, 260, rib, time);
           ball(x, y + sy + 0.025, z, 0.026, 90, rib, time, 0.7);
         };
-        // Penguin plush: painted flat in the coordinates of the original drawing, then turned into points with a
-        // puffed-up belly so it sits among the presents in the same ASCII as everything else
+        // Penguin plush, taken pixel by pixel from the original drawing (k line, g grey, w white, s shade, o orange).
+        // Dimmed and speckled like the tree so it sits in the night instead of glowing on top of it.
+        const PENGUIN = [
+          "...................................kkgggk...............................",
+          "................................kgggggk.................................",
+          "..............................kgggggk...................................",
+          "............................kggggkkkk...................................",
+          "...........................gggggkkkkkkkkk...............................",
+          ".........................kggggggggggggggggggggk.........................",
+          "......................ggggggggggggggggggggggggggg.......................",
+          "...................gggggggggggggggggggggggggggggggg.....................",
+          ".................kggggggggggggggggggggggggggggggggggk...................",
+          "................gggggggggggggggggggggggggggggggggggggg..................",
+          "...............gggggggggggggggggggggggggggggggggggggggg.................",
+          "..............gggggggggggggggggggggggggggggggggggggggggg................",
+          "............kgggggggggggggggggggggggggggggggggggggggggggg...............",
+          "...........kgggggggggggggggggggggggggggggggggggggggggggggg..............",
+          "...........ggggggggggggggggggggggggggggggggwwwwwwgggggggggg.............",
+          "..........gggggggggwwwwwwwkggggggggggggggwwwwwwwwwwwggggggg.............",
+          ".........ggggggggkwwwwwwwwwwkgggggggggggwwwwkkwwwwwwwggggggg............",
+          "........kgggggggwwwwwwkkwwwwwgggggggggggwwkkkkkwwwwwwwggggggk...........",
+          "........gggggggwwwwwwkkkkkwwwwgggggggggwwwkkkkkkwwwwwwwgggggg...........",
+          ".......kggggggwwwwwwkkkkkkwwwwgggggggggwwwkkkkkkwwwwwwwwgggggk..........",
+          ".......gggggggwwwwwwkkkkkkwwwwggggggggwwwwkkkkkkkwwwwwwwgggggg..........",
+          ".......ggggggwwwwwwkkkkkkkwwwwwgggggggwwwwkkkkkkkwwwwwwwwggggg..........",
+          "......ggggggwwwwwwwkkkkkkkwwwwwgggggggwwwwkkkkkkkwwwwwwwwwggggk.........",
+          "......gggggwwwwwwwwkkkkkkkwwwwwkggggggwwwwkkkkkkkkwwwwwwwwggggg.........",
+          "......gggggwwwwwwwwkkkkkkkwwwwwkgggggkwwwwwkkkkkkkwwwwwwwwwgggg.........",
+          ".....gggggwwwwwwwwwkkkkkkkwwwwwggggggwwwwwwkkkkkkkwwwwwwwwwggggk........",
+          ".....gggggwwwwwwwwwkkkkkkwwwwwwgkkkkkwwwwwwwkkkkkwwwwwwwwwwwgggg........",
+          ".....ggggwwwwwwwwwwwkkkkwwwwwwkkkooookkwwwwwwkkkwwwwwwwwwwwwkggg........",
+          ".....ggggwwwwwwwwwwwwwwwwwwwwkoooooooookkwwwwwwwwwwwwwwwwwwwkggg........",
+          "....kggggwwwwwwwwwwwwwwwwwwwkoooooooooookwwwwwwwwwwwwwwwwwwwwggg........",
+          "....ggggwwwwwwwwwwwwwwwwwwwkoooooooooooookwwwwwwwwwwwwwwwwwwwgggkk......",
+          "....ggggwwwwwwwwwwwwwwwwwwwkoooooooooooookwwwwwwwwwwwwwwwwwwwwgggk......",
+          "....ggggwwwwwwwwwwwwwwwwwwkooooooooooooooowwwwwwwwwwwwwwwwwwwwgggkk.....",
+          "....ggggwwwwwwwwwwwwwwwwwwwkooooooooooookkwwwwwwwwwwwwwwwwwwwwgggkg.....",
+          "....ggggwwwwwwwwwwwwwwwwwwwkkkkkkkkkkwwwwwwwwwwwwwwwwwwwwwwwwwwggkg.....",
+          "....gggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkkg....",
+          "....gggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkkg....",
+          "..kkgggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkgk...",
+          "..kkggkwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkgg...",
+          "..gkgggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkgg...",
+          "..gkgggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwkgkggk..",
+          "..gkgggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkggg..",
+          ".kgkgggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwkgkggg..",
+          ".kgkkgkwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkggg..",
+          ".ggkkgkwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwkgkgggk.",
+          ".gggkgkwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwgkgggg.",
+          ".gggkggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwggkgggg.",
+          ".gggkggwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwgkkgggg.",
+          "kgggkkgwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwkkggggk",
+          "kggggkgwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwgkgggggg",
+          "gggggkgwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwkkkggggg",
+          "gggggkkwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwk..ggggg",
+          "gggggkkwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwssssssssswwwwwwwwwwwwwww....gggg",
+          "ggggk..wwwwwwwwwwwwwwwwwwwwwwwwsssssssssssssswwwwwwwwwwwwwwwwwww.....ggk",
+          "gggg....wwwwwwwwwwwwwwwwwsssssssssssssssswwwwwwwwwwwwwwwwwwwwwwk......g.",
+          "gggg....wwwwwwwwwwwwwssssssssssssssswwwwwwwwwwwwkkkkwwwwwwwwwww.........",
+          "ggg......wwwwwwwwkkkkssssssssswwwwwwwwwwwwwkkkkkooookkkkwwwwww..........",
+          "ggg......wwwkkkkkkookkkkkkkkwwwwwwwwwwwwwkkoooooooooooookkwww...........",
+          "gg........wkkoooooooooooooookwwwwwwwwwwwwkoooooooooooooookwk............",
+          "kk.........koooooooooogoooookkwwwwwwwwwwkkoooogoooooogoooo..............",
+          "............oooogooooogooooookwwwwwkk.....ooooooooooooooo...............",
+          "..............kkooooooookkkk............................................",
+        ];
+        const PENGUIN_INK = { k: [14, 12, 18], g: [90, 90, 92], w: [241, 239, 230], s: [208, 205, 204], o: [255, 206, 126] };
         const penguin = (x, y, z, width, time) => {
-          const RES = 140, X0 = 270, Y0 = 330, SPAN = 1440; // drawing units covered by the sprite
-          const c = document.createElement("canvas");
-          c.width = RES;
-          c.height = Math.ceil((RES * 1240) / SPAN);
-          const q = c.getContext("2d", { willReadFrequently: true });
-          q.scale(RES / SPAN, RES / SPAN);
-          q.translate(-X0, -Y0);
-          const paint = (d, fill, line = 0) => {
-            const path = new Path2D(d);
-            q.fillStyle = fill;
-            q.fill(path);
-            if (line) {
-              q.lineWidth = line;
-              q.strokeStyle = "#14121a";
-              q.stroke(path);
+          const cols = PENGUIN[0].length, unit = width / cols;
+          PENGUIN.forEach((row, py) => {
+            for (let px = 0; px < cols; px++) {
+              const c = PENGUIN_INK[row[px]];
+              if (!c) continue;
+              const u = (px + 0.5) / cols - 0.5, v = (py + 0.5) / PENGUIN.length - 0.55;
+              const puff = Math.sqrt(Math.max(0, 1 - 3 * (u * u + v * v)));
+              const m = (0.62 + 0.18 * puff) * rng.uniform(0.78, 1.16) * (row[px] === "o" ? 1.3 : 1); // beak and feet stay readable
+              push(x + u * width, y + (PENGUIN.length - py) * unit, z + puff * width * 0.2, c[0] * m, c[1] * m, c[2] * m, time, 0, 0);
             }
-          };
-          const GREY = "#5c5e68";
-          paint("M335 1060 C285 1230 275 1420 290 1535 C345 1470 385 1380 385 1330 Z", GREY, 22); // left flipper
-          paint("M1572 930 C1650 1100 1700 1280 1688 1430 C1620 1390 1575 1330 1570 1300 Z", GREY, 22); // right flipper
-          paint("M490 1510 C385 1350 340 1180 348 1020 C365 720 500 560 660 480 L800 438 C850 385 960 345 1095 338 C1050 360 960 410 900 418 C1000 422 1110 425 1185 440 C1420 530 1510 720 1545 920 C1590 1130 1600 1300 1430 1510 C1200 1560 700 1570 490 1510 Z", GREY, 26); // body
-          paint("M490 1505 C390 1340 385 1120 440 940 C500 760 600 630 720 628 C850 622 890 700 900 868 L1012 862 C1012 740 1080 615 1180 612 C1300 610 1360 690 1430 800 C1540 990 1580 1200 1545 1370 C1500 1480 1400 1530 1300 1535 C1000 1550 700 1545 490 1505 Z", "#f1efe6", 16); // face and belly
-          paint("M660 800 C660 720 690 678 735 678 C785 678 795 720 793 780 C790 850 765 893 715 893 C665 893 655 850 660 800 Z", "#0c0b10");
-          paint("M1108 740 C1105 680 1135 660 1170 662 C1225 668 1255 770 1253 825 C1250 870 1220 885 1190 882 C1130 880 1110 800 1108 740 Z", "#0c0b10");
-          paint("M825 1012 C790 1005 800 960 830 935 C870 885 920 862 965 862 C1030 862 1085 905 1100 945 C1120 990 1100 1003 1060 1005 Z", "#ffce7e", 24); // beak
-          for (const d of ["M505 1515 C530 1450 590 1470 600 1478 C640 1440 700 1455 722 1478 C760 1455 850 1475 862 1520 C860 1560 830 1556 700 1560 C560 1556 520 1550 505 1515 Z",
-                           "M1085 1520 C1095 1460 1150 1430 1190 1462 C1220 1420 1300 1425 1325 1462 C1360 1435 1420 1470 1424 1515 C1420 1545 1390 1540 1250 1542 C1150 1540 1095 1545 1085 1520 Z"])
-            paint(d, "#ffce7e", 24); // feet
-          for (const d of ["M970 1110 L850 1050 L850 1180 Z", "M970 1110 L1090 1050 L1090 1180 Z", "M930 1075 h80 v75 h-80 Z"])
-            paint(d, "#d63440", 18); // gift bow
-          const img = q.getImageData(0, 0, c.width, c.height).data;
-          const unit = width / SPAN;
-          for (let py = 0; py < c.height; py++) {
-            for (let px = 0; px < RES; px++) {
-              const i = (py * RES + px) * 4;
-              if (img[i + 3] < 128) continue;
-              const u = X0 + (px * SPAN) / RES, v = Y0 + (py * SPAN) / RES;
-              const puff = Math.sqrt(Math.max(0, 1 - ((u - 965) / 720) ** 2 - ((v - 1020) / 700) ** 2));
-              const m = (0.9 + 0.18 * puff) * rng.uniform(0.82, 1.12);
-              push(x + (u - 965) * unit, y + (1560 - v) * unit, z + puff * width * 0.22,
-                Math.min(255, img[i] * m), Math.min(255, img[i + 1] * m), Math.min(255, img[i + 2] * m), time, 0, 0);
-            }
-          }
+          });
         };
         // Grow a prop in from the ground up, point by point, like the tree (same 0.25 s jitter)
         const growIn = (start, T, height, dur) => {
@@ -941,6 +974,8 @@
       const g = artCanvas.getContext("2d", { willReadFrequently: true });
       let ART_SX = 1;
       let ART_SY = 1;
+      const HEADROOM = 18; // extra buffer rows above the pair, so the string star can hang higher
+      let artTop = 0; // the same in art pixels
 
       const INK = "rgb(52,40,62)"; // facial lines only; shapes are edged with their own darker shade
       const edgeOf = (c) => (typeof c === "string" ? c : `rgb(${(c[0] * 0.6) | 0},${(c[1] * 0.6) | 0},${(c[2] * 0.62) | 0})`);
@@ -1008,7 +1043,7 @@
 
       // Upper body lean: rows above the pivot slide sideways (a skew that is zero at the pivot)
       function setLean(shear = 0, pivot = 0, dx = 0) {
-        g.setTransform(ART_SX, 0, 0, ART_SY, 0, 0);
+        g.setTransform(ART_SX, 0, 0, ART_SY, 0, artTop);
         g.translate(dx, 0);
         if (shear) g.transform(1, 0, -shear, 1, shear * pivot, 0);
       }
@@ -1248,7 +1283,7 @@
         });
 
         // head moves as one block with a slight tilt
-        g.setTransform(ART_SX, 0, 0, ART_SY, 0, 0);
+        g.setTransform(ART_SX, 0, 0, ART_SY, 0, artTop);
         g.translate(dx + sh * 15, pose.hug * 1.3);
         g.translate(cx, by - 2);
         g.rotate(Math.atan(pose.coreTilt));
@@ -1311,7 +1346,7 @@
       function errArmL(pose, handOnly = false) {
         const bx = pose.errBodyX;
         const by = pose.errBodyY;
-        const sh = [bx - 12.5, by + 4];
+        const sh = [bx - 12.5, by + 3];
         // crossed over the chest -> carries the scarf end to her -> hand on his knee -> on her hand
         let h = [bx + 9, by + 17];
         let e = [bx - 15, by + 18];
@@ -1335,10 +1370,6 @@
         h = lerp2(h, [bx + 8, by + 34], pose.rArmDown);
         e = lerp2(e, [bx + 17, by + 22], pose.rArmDown);
         return vArm({ ...ERR_ARM, sx: bx + 13.5, sy: by + 6, hx: h[0], hy: h[1], ex: e[0], ey: e[1], thumb: 1, sleeve: ERR.sleeveBlack });
-      }
-
-      function errArmInFront(pose) {
-        return pose.uncross > 0.98 && pose.armDown < 0.999;
       }
 
       let errStringTip = null;
@@ -1373,8 +1404,6 @@
         g.strokeStyle = edgeOf(E.jacket);
         g.stroke();
 
-        errStringTip = errArmR(pose);
-        if (!errArmInFront(pose)) errArmL(pose);
 
         // skull
         inked(() => {
@@ -1544,7 +1573,8 @@
         setLean(0);
         vSharedScarf(pose);
         setLean(pose.errLean, errPivot, 0);
-        if (pose.uncross > 0.98) errArmL(pose); // his arm and hand stay above the shared scarf, and on top of hers
+        errStringTip = errArmR(pose); // both of his arms stay above the scarves; the left one also rests on her hand
+        errArmL(pose);
         setLean(0);
         vTouchBurst(pose);
         const tip = errStringTip && { x: leanX(errStringTip.x, errStringTip.y, pose.errLean, errPivot, 0), y: errStringTip.y };
@@ -1731,7 +1761,7 @@
           errHeadX: errBodyX, errHeadY,
           coreLean, coreTilt, errLean, coreShake,
           handX, handY, scarfAX, scarfAY, friskNeckX, friskNeckY, scarfEndX, scarfEndY,
-          starX: errBodyX + 17, starY: 3,
+          starX: errBodyX + 27, starY: -9,
           coreLookX, coreLookY, coreHappy, coreBlush, coreMouth,
           errLookX, errLookY, errBlink, errWide, errSoft, errBlush, errTuck,
           burst,
@@ -2087,29 +2117,31 @@
 
         // 2) Draw the illustrated pair at one art pixel per cell, then stamp each cell
         //    with the SAME Mode 1 ASCII glyphs as the tree
-        if (artCanvas.width !== outW || artCanvas.height !== outH) {
-          artCanvas.width = outW;
-          artCanvas.height = outH;
-        }
         ART_SX = outW / CHAR_W;
         ART_SY = outH / CHAR_H;
+        artTop = Math.round(HEADROOM * ART_SY);
+        const artH = outH + artTop;
+        if (artCanvas.width !== outW || artCanvas.height !== artH) {
+          artCanvas.width = outW;
+          artCanvas.height = artH;
+        }
         drawCharacters(t, pose);
-        const src = g.getImageData(0, 0, outW, outH).data;
+        const src = g.getImageData(0, 0, outW, artH).data;
         const glitchActive = pose.glitchLevel > 0.22;
         // the torn slice jumps to a random height instead of scrolling down
         const sliceRow = Math.floor(((14 + Math.abs((Math.sin(Math.floor(t * 12) * 12.9898) * 43758.5453) % 1) * 62) * outH) / CHAR_H);
         const sliceShift = glitchActive ? Math.round((Math.sin(t * 88) > 0 ? 1 : -1) * pose.glitchLevel * 3.5) : 0;
         const split = Math.round((((pose.coreBodyX + pose.errBodyX) * 0.5 + 4) * outW) / CHAR_W);
 
-        for (let oy = 0; oy < outH; oy++) {
-          const ry = startY + oy;
+        for (let oy = 0; oy < artH; oy++) {
+          const ry = startY + oy - artTop;
           if (ry < 0 || ry >= ROWS) continue;
           for (let ox = 0; ox < outW; ox++) {
             const si = (oy * outW + ox) * 4;
             if (src[si + 3] < 128) continue;
             let rx = startX + ox;
             // horizontal glitch slice only on Error!Sans' side
-            if (glitchActive && ox > split && oy >= sliceRow && oy < sliceRow + 4) rx += sliceShift;
+            if (glitchActive && ox > split && oy - artTop >= sliceRow && oy - artTop < sliceRow + 4) rx += sliceShift;
             if (rx < 0 || rx >= COLS) continue;
 
             const cell = ry * COLS + rx;
