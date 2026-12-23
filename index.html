@@ -2403,59 +2403,126 @@
         }
       }
 
-      // -------------------------------------------- penguins marching behind --
-      // k back, w belly, e eye, o beak and feet; facing right. Two foot frames make the walk.
-      const WALKER = [
-        "....kkk....",
-        "..kkkkkkk..",
-        "..kkkkwek..",
-        "..kkkwwwooo",
-        ".kkkwwwwk..",
-        ".kkwwwwwwk.",
-        "kkkwwwwwwk.",
-        "kk.wwwwwwk.",
-        "k.kwwwwwwk.",
-        "..kkwwwwk..",
-        "...kkkkk...",
-      ];
-      const WALKER_FEET = [["..oo..oo...", "..........."], ["....oooo...", "...oo......"]];
-      const WALKER_INK = { k: [62, 68, 96], w: [214, 220, 232], e: [12, 10, 18], o: [236, 150, 52] };
-      // [columns behind the leader, size]; the little one trails at the back
-      const FLOCK = [[0, 1.6], [20, 1.4], [39, 1.5], [59, 1.35], [77, 1.45], [93, 0.95], [150, 1.5], [170, 1.35], [186, 0.9], [235, 1.5], [255, 1.4], [305, 1.55], [325, 1.35], [343, 0.95]];
-      const WALK_SPEED = 5; // cells per second
+      // ------------------------------------ penguins living on the far ridge --
+      // k back, w belly, e eye, o beak and feet, s scarf or hat. Side views face right and are mirrored to face left.
+      const PENG = {
+        side: ["....kkk....", "..kkkkkkk..", "..kkkkwek..", "..kkkwwwooo", ".kkkssssk..", ".kkwwwwwwk.", "kkkwwwwwwk.", "kk.wwwwwwk.", "k.kwwwwwwk.", "..kkwwwwk..", "...kkkkk..."],
+        front: ["....kkk....", "..kkkkkkk..", ".kkwwkwwkk.", ".kwewwwewk.", ".kwwoowwwk.", "kkssssssskk", "kkwwwwwwwkk", "kkwwwwwwwkk", "k.wwwwwww.k", "..kwwwwwk..", "...kkkkk..."],
+        flap: ["....kkk....", "..kkkkkkk..", ".kkwwkwwkk.", "kkwewwwewkk", "kk.woowww.k", "k.sssssss..", "..wwwwwww..", "..wwwwwww..", "..wwwwwww..", "..kwwwwwk..", "...kkkkk..."],
+        slide: ["...........", "...........", "...........", "...........", "...........", ".....kkkk..", "..kkkkkwek.", "kkkkkkkwwoo", "kswwwwwwwk.", ".wwwwwwww..", "..........."],
+      };
+      const PENG_FEET = { apart: ["..oo..oo...", "..........."], passing: ["....oooo...", "...oo......"], still: ["...oo.oo...", "..........."], none: ["...........", "..........."] };
+      const PENG_INK = { k: [66, 74, 104], w: [206, 214, 230], e: [10, 8, 16], o: [232, 146, 50] };
 
+      // one personality each: what they like doing (weights), how fast, how big, where they hang about
+      const PENGUINS = [
+        { home: 0.02, size: 1.0, speed: 2.5, gait: 2.5, scarf: [200, 56, 66], likes: { walk: 5, stand: 2, look: 1 } }, // the slow old waddler
+        { home: 0.09, size: 0.6, speed: 6, gait: 7, likes: { walk: 4, hop: 3, flap: 2 } }, // the excited baby
+        { home: 0.17, size: 0.95, speed: 0, gait: 0, scarf: [70, 110, 220], likes: { sleep: 6, stand: 1 } }, // the sleepy one
+        { home: 0.31, size: 0.85, speed: 11, gait: 8, likes: { walk: 4, slide: 4, stand: 2 } }, // the daredevil who belly-slides
+        { home: 0.7, size: 0.9, speed: 4, gait: 3, scarf: [240, 200, 70], likes: { look: 5, stand: 2, walk: 2 } }, // the nosy one
+        { home: 0.79, size: 0.8, speed: 5, gait: 4, likes: { flap: 5, hop: 3, walk: 1 } }, // the dancer
+        { home: 0.87, size: 1.05, speed: 3.5, gait: 3.5, scarf: [70, 170, 100], likes: { walk: 3, stand: 3, flap: 1 } },
+        { home: 0.95, size: 0.7, speed: 8, gait: 6, likes: { hop: 4, walk: 3, slide: 1 } },
+      ].map((p) => ({ ...p, x: null, dir: Math.random() < 0.5 ? -1 : 1, act: "stand", left: Math.random() * 2, clock: Math.random() * 10 }));
+
+      function nextAct(p) {
+        const acts = Object.entries(p.likes);
+        let roll = Math.random() * acts.reduce((sum, [, w]) => sum + w, 0);
+        p.act = acts.find(([, w]) => (roll -= w) < 0)[0];
+        p.left = p.act === "sleep" ? 6 + Math.random() * 8 : p.act === "slide" ? 1.2 + Math.random() : 1.5 + Math.random() * 3.5;
+        // wander about home: the further they stray, the likelier they head back
+        const stray = p.x / COLS - p.home;
+        p.dir = Math.random() < 0.5 + stray * 3 ? -1 : 1;
+      }
+
+      let penguinT = 0;
       function stampPenguins(t) {
         const fade = Math.min(1, t / 0.85);
-        const span = COLS + 90; // off screen at both ends before coming round again
-        FLOCK.forEach(([behind, size], n) => {
-          const x0 = Math.round(((((COLS * 0.62 + t * WALK_SPEED - behind) % span) + span) % span) - 12);
-          const col = Math.max(0, Math.min(COLS - 1, x0 + 5));
-          const step = Math.floor(t * 4 + n) % 2;
-          const rows = [...WALKER, ...WALKER_FEET[step]];
-          const w = Math.round(11 * size), h = Math.round(rows.length * size);
-          const feet = hillNear[col] + 7; // just past the rim of the near snow, clear of the props
-          const waddle = Math.sin(t * 4 * Math.PI + n * Math.PI); // one rock per step
-          for (let oy = 0; oy < h; oy++) {
-            const sy = Math.floor(oy / size);
-            const lean = sy < 6 && waddle > 0.3 ? 1 : sy < 6 && waddle < -0.3 ? -1 : 0; // head and chest sway
-            const ry = feet - h + oy - (sy < 11 && step ? 1 : 0);
-            if (ry < 0 || ry >= ROWS) continue;
-            for (let ox = 0; ox < w; ox++) {
-              const ink = WALKER_INK[rows[sy][Math.floor(ox / size)]];
-              const rx = x0 + ox + lean;
-              if (!ink || rx < 0 || rx >= COLS) continue;
-              const cell = ry * COLS + rx;
-              const v = Math.sin((ox + n * 13) * 12.9898 + (oy + Math.floor(t * 3 + ox * 0.37 + oy * 0.61) * 7) * 78.233) * 43758.5453;
-              const m = (0.72 + 0.48 * (v - Math.floor(v))) * fade; // grain like the tree
-              cellR[cell] = clampByte(ink[0] * m);
-              cellG[cell] = clampByte(ink[1] * m);
-              cellB[cell] = clampByte(ink[2] * m);
-              cellGid[cell] = 0;
-              cellZ[cell] = -4; // in front of the snow, behind the tree and everything on it
-              cellMode[cell] = 1;
+        const dt = Math.min(0.1, Math.max(0, t - penguinT));
+        penguinT = t;
+        for (const p of PENGUINS) {
+          if (p.x === null || p.cols !== COLS) {
+            p.x = p.home * (COLS - 12);
+            p.cols = COLS;
+          }
+          p.clock += dt;
+          p.left -= dt;
+          if (p.left <= 0) nextAct(p);
+          const moving = p.act === "walk" || p.act === "hop" || p.act === "slide";
+          if (moving) {
+            p.x += p.dir * (p.act === "slide" ? p.speed * 1.8 * Math.min(1, p.left) : p.speed) * dt;
+            if (p.x < 0 || p.x > COLS - 12) {
+              p.x = Math.max(0, Math.min(COLS - 12, p.x));
+              p.dir = -p.dir;
             }
           }
-        });
+
+          let pose = PENG.front, feet = PENG_FEET.still, lift = 0, lean = 0, mirror = false;
+          if (p.act === "walk") {
+            const step = Math.floor(p.clock * p.gait) % 2;
+            pose = PENG.side;
+            feet = step ? PENG_FEET.passing : PENG_FEET.apart;
+            lift = step;
+            lean = Math.round(Math.sin(p.clock * p.gait * Math.PI));
+            mirror = p.dir < 0;
+          } else if (p.act === "hop") {
+            const air = Math.abs(Math.sin(p.clock * 5));
+            pose = air > 0.5 ? PENG.flap : PENG.side;
+            lift = Math.round(air * 4 * p.size);
+            mirror = p.dir < 0 && pose === PENG.side;
+          } else if (p.act === "slide") {
+            pose = PENG.slide;
+            feet = PENG_FEET.none;
+            mirror = p.dir < 0;
+          } else if (p.act === "flap") {
+            pose = Math.floor(p.clock * 5) % 2 ? PENG.flap : PENG.front;
+            lean = Math.round(Math.sin(p.clock * 4));
+          } else if (p.act === "look") {
+            const turn = Math.floor(p.clock * 1.3) % 3; // left, at you, right
+            pose = turn === 1 ? PENG.front : PENG.side;
+            mirror = turn === 0;
+          }
+          const asleep = p.act === "sleep";
+
+          const rows = [...pose, ...feet];
+          const big = p.size * 1.25;
+          const w = Math.round(11 * big), h = Math.round(rows.length * big);
+          const x0 = Math.round(p.x);
+          const col = Math.max(0, Math.min(COLS - 1, x0 + (w >> 1)));
+          const ground = Math.min(hillFar[col], hillNear[col]) + 2; // the far ridge, where the pines stand
+          const put = (rx, ry, ink, m) => {
+            if (rx < 0 || rx >= COLS || ry < 0 || ry >= ROWS) return;
+            const cell = ry * COLS + rx;
+            cellR[cell] = clampByte(ink[0] * m);
+            cellG[cell] = clampByte(ink[1] * m);
+            cellB[cell] = clampByte(ink[2] * m);
+            cellGid[cell] = 0;
+            cellZ[cell] = -4; // among the far pines; props and the tree still pass in front
+            cellMode[cell] = 1;
+          };
+          for (let oy = 0; oy < h; oy++) {
+            const sy = Math.floor(oy / big);
+            for (let ox = 0; ox < w; ox++) {
+              let sx = Math.floor(ox / big);
+              if (mirror) sx = 10 - sx;
+              let c = rows[sy][sx];
+              if (asleep && c === "e") c = "k";
+              const ink = c === "s" ? p.scarf || PENG_INK.w : PENG_INK[c];
+              if (!ink) continue;
+              const v = Math.sin((ox + p.home * 99) * 12.9898 + (oy + Math.floor(t * 3 + ox * 0.37 + oy * 0.61) * 7) * 78.233) * 43758.5453;
+              put(x0 + ox + (sy < 6 ? lean : 0), ground - h + oy - (sy < 11 ? lift : 0), ink, (0.68 + 0.48 * (v - Math.floor(v))) * fade);
+            }
+          }
+          if (asleep) {
+            // little z's drifting up
+            for (let i = 0; i < 2; i++) {
+              const k = (p.clock * 0.45 + i * 0.5) % 1;
+              const zx = x0 + w + Math.round(k * 5), zy = ground - h - Math.round(k * 9);
+              for (const [dx, dy] of [[0, 0], [1, 0], [2, 0], [1, 1], [0, 2], [1, 2], [2, 2]]) put(zx + dx, zy + dy, PENG_INK.w, 1 - k * 0.7);
+            }
+          }
+        }
       }
 
       // ----------------------------------------------------------- render scene --
@@ -2515,7 +2582,6 @@
         }
 
         stampSanta(t);
-        stampPenguins(t);
 
         // 3) Flanking pine forest (frustum-culled, swaying in breeze) + lamp posts
         {
@@ -2588,6 +2654,8 @@
           }
           renderBgSlice(bgForest.lampStart, bgForest.count);
         }
+
+        stampPenguins(t); // after the far pines, before the tree and props
 
         // 4) Hero tree (stationary, alive with gentle breeze + garland wave + twinkling lights)
         const heroSway =
