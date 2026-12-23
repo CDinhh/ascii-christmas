@@ -198,7 +198,7 @@
   </style>
 </head>
 <body>
-  <div id="start" role="button" tabindex="0" aria-label="Start"><div><span class="go">[ Press any key ]</span></div></div>
+  <div id="start" role="button" tabindex="0" aria-label="Start"><div><span class="go">[ From R with Love ]</span></div></div>
   <audio id="bgm" autoplay loop preload="auto">
     <source src="music/bgm.webm" type="audio/webm; codecs=opus">
     <source src="music/bgm.m4a" type="audio/mp4">
@@ -3245,6 +3245,9 @@
         ctx.restore();
       }
 
+      // around Error, clear of his face, his speech bubble and the star: [x from his middle, y]
+      const ERROR_SPOTS = [[-23, 6], [48, 35], [-19, -4], [33, 27], [30, 43], [38, 57], [31, 70], [42, 10]];
+
       function renderOverlay(t, dt, pose) {
         const santa = santaProgress(t);
         if (!state.paused && dt > 0 && lastSanta < 0.3 && santa >= 0.3) hoho();
@@ -3255,23 +3258,38 @@
 
         const charAlpha = smoothstep(0.6, 1.3, t);
         if (charAlpha > 0.01 && charBox.w > 0) {
-          // Tiny floating "ERROR" flicker during strong glitch
-          if (pose.glitchLevel > 0.62) {
-            octx.save();
-            const fsz = Math.max(10, Math.round(charBox.pxPerRow * 2.8));
-            octx.font = `700 ${fsz}px ui-monospace, monospace`;
-            const ex = charBox.x + charBox.w * 0.78;
-            const ey = charBox.y + charBox.h * 0.14;
-            octx.globalAlpha = charAlpha * 0.86;
-            octx.fillStyle = "#ff3c4f";
-            octx.fillText("ERROR", ex, ey);
-            octx.fillStyle = "#3f96ff";
-            octx.fillText("ERROR", ex - 1.5, ey + 1);
-            octx.restore();
-          }
-
           // Buffer pixel -> screen point (for FX that must sit on a body part)
           const toScreen = (bx, by) => [charBox.x + (bx / CHAR_W) * charBox.w, charBox.y + (by / CHAR_H) * charBox.h];
+
+          // "ERROR" words blink in and out around him; when he glitches they all light up and jitter
+          {
+            const rnd = (n) => Math.abs((Math.sin(n * 12.9898) * 43758.5453) % 1);
+            const strong = pose.glitchLevel > 0.3 ? pose.glitchLevel : 0;
+            octx.save();
+            octx.textAlign = "center";
+            octx.textBaseline = "middle";
+            ERROR_SPOTS.forEach(([dx, y], i) => {
+              const beat = t / (1.7 + i * 0.23) + i * 0.37;
+              const turn = Math.floor(beat), seed = turn * 7.13 + i * 31.7; // a new place, size and tilt every time it comes back
+              const age = beat - turn;
+              const calm = age < 0.45 && Math.sin(t * 37 + i * 9) > -0.75 ? 0.6 * Math.min(1, age / 0.05, (0.45 - age) / 0.08) : 0;
+              const alpha = Math.max(calm, strong * 0.95);
+              if (alpha < 0.02) return;
+              const shake = strong ? (rnd(Math.floor(t * 14) + i * 5.3) - 0.5) * 5 * strong : 0;
+              const [x, sy] = toScreen(pose.errBodyX + dx + (rnd(seed) - 0.5) * 5 + shake, y + (rnd(seed + 1) - 0.5) * 6);
+              octx.save();
+              octx.translate(x, sy);
+              octx.rotate((rnd(seed + 2) - 0.5) * 0.35);
+              octx.font = `700 ${Math.max(9, charBox.pxPerRow * (2.7 + rnd(seed + 3) * 1.6))}px ui-monospace, monospace`;
+              octx.globalAlpha = charAlpha * alpha;
+              octx.fillStyle = "#3f96ff";
+              octx.fillText("ERROR", -1.5, 1);
+              octx.fillStyle = "#ff3c4f";
+              octx.fillText("ERROR", 0, 0);
+              octx.restore();
+            });
+            octx.restore();
+          }
           // two little hearts pop out of their hands at the first touch
           if (!state.paused && dt > 0 && pose.burst > 0 && pose.burst < 1 && t - lastTouchHeart > 3) {
             lastTouchHeart = t;
@@ -3518,7 +3536,7 @@
 
       // Start screen: the first key/tap lifts it and starts the story (and, through that gesture, the music)
       const startEl = document.getElementById("start");
-      if (matchMedia("(pointer: coarse)").matches) startEl.querySelector(".go").textContent = "[ Tap to begin ]";
+      if (matchMedia("(pointer: coarse)").matches) startEl.querySelector(".go").textContent = "[ From R with Love ]";
       const begin = () => {
         if (state.started) return;
         state.started = true;
