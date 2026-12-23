@@ -1261,7 +1261,7 @@
       function errArmL(pose, handOnly = false) {
         const bx = pose.errBodyX;
         const by = pose.errBodyY;
-        const sh = [bx - 13.5, by + 6];
+        const sh = [bx - 12.5, by + 4];
         // crossed over the chest -> carries the scarf end to her -> hand on his knee -> on her hand
         let h = [bx + 9, by + 17];
         let e = [bx - 15, by + 18];
@@ -1426,6 +1426,19 @@
         }
       }
 
+      function vTouchBurst(pose) {
+        const k = pose.burst;
+        if (k <= 0 || k >= 1) return;
+        const x = pose.handX;
+        const y = pose.handY - 3;
+        for (let i = 0; i < 8; i++) {
+          const a = (i * TAU) / 8 + 0.2;
+          const r0 = 4 + 11 * k;
+          const r1 = r0 + 4 * (1 - k);
+          stroke([[x + Math.cos(a) * r0, y + Math.sin(a) * r0], [x + Math.cos(a) * r1, y + Math.sin(a) * r1]], 1.3, rgb(i % 2 ? [255, 226, 120] : [255, 150, 180]));
+        }
+      }
+
       function vStringStar(pose, tip) {
         if (pose.star < 0.05) return;
         const sx = pose.starX;
@@ -1481,8 +1494,9 @@
         setLean(0);
         vSharedScarf(pose);
         setLean(pose.errLean, errPivot, 0);
-        if (errArmInFront(pose) || pose.hold >= 0.5) errArmL(pose); // his arm and hand rest on top of hers
+        if (pose.uncross > 0.98) errArmL(pose); // his arm and hand stay above the shared scarf, and on top of hers
         setLean(0);
+        vTouchBurst(pose);
         const tip = errStringTip && { x: leanX(errStringTip.x, errStringTip.y, pose.errLean, errPivot, 0), y: errStringTip.y };
         vStringStar(pose, tip);
       }
@@ -1520,9 +1534,15 @@
       };
       const starChime = () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone("sine", f, 0.5, 0.14, i * 0.09));
 
+      const touchDing = () => {
+        tone("triangle", 988, 0.18, 0.2);
+        tone("triangle", 1480, 0.5, 0.18, 0.11);
+      };
+
       let lastS = 0, lastA = 0, lastB = 0;
       function playStorySfx(pose) {
         const crossed = (at) => lastS < at && pose.s >= at;
+        if (crossed(TOUCH)) touchDing();
         if (crossed(14.8)) glitchZap();
         if (crossed(20.7)) starChime();
         if (pose.typedA > lastA && LOVE_A[pose.typedA - 1] !== " ") blipA();
@@ -1541,6 +1561,7 @@
       //  5 19.4–24.0 Error pulls a blue string from his fingertip and ties a star; both look up
       const SCENE_READY = 5.6; // tree, props and campfire are all up before the pair appears
       const STORY_DELAY = SCENE_READY + 0.8;
+      const TOUCH = 12.0; // story second when his hand lands on hers
       function getCharacterPose(t, boostTime) {
         const STORY_LOOP = 30; // story ~25 s + 5 s resting in the final pose, then it replays
         const raw = Math.max(0, t - STORY_DELAY);
@@ -1573,6 +1594,11 @@
         const stringAlpha = 1 - on(22.8, 23.6);
         const gaze = on(20.8, 21.3);
 
+        // the first time their hands touch: both start, his code flickers, sparks fly
+        const jolt = s > TOUCH && s < TOUCH + 0.4 ? Math.sin(((s - TOUCH) / 0.4) * Math.PI) : 0;
+        const touch = pulse(TOUCH, TOUCH + 0.1, TOUCH + 0.6, TOUCH + 0.9);
+        const burst = Math.min(1, Math.max(0, (s - TOUCH) / 0.9));
+
         const coreBob = Math.sin(t * 2.0) * 0.5;
         const errBob = Math.sin(t * 2.0 + 1.2) * 0.45;
         // Scooting closer happens in little hops (lift, shift, settle), never a slide:
@@ -1588,8 +1614,8 @@
 
         const coreBodyX = 47.0 + 7.0 * coreHop.k;
         const errBodyX = 94.0 - 4.0 * errHop.k;
-        const coreBodyY = 57.0 + coreBob * 0.6 - coreHop.lift * 1.4; // seated cross-legged on the snow
-        const errBodyY = 43.5 + errBob * 0.6 - errHop.lift * 1.6;
+        const coreBodyY = 57.0 + coreBob * 0.6 - coreHop.lift * 1.4 - jolt * 1.6; // seated cross-legged on the snow
+        const errBodyY = 43.5 + errBob * 0.6 - errHop.lift * 1.6 - jolt * 2;
         const coreShake = shiver > 0.3 ? Math.sin(t * 46) * 0.7 : 0;
         const humSway = Math.sin(s * 3.2) * 0.05 * hum;
         const coreLean = humSway * 1.8 + lean * 0.36 + coreHop.lift * 0.08;
@@ -1626,20 +1652,20 @@
         if (gaze > 0.5) { coreLookX = 1; coreLookY = -1.2; errLookX = 0.6; errLookY = -1.2; }
 
         const coreHappy = (pulse(7.6, 7.8, 8.6, 8.8) > 0.5) || (pulse(12.2, 12.4, 13.6, 13.7) > 0.5) || (melt > 0.6 && gaze < 0.5) || pulse(22.8, 23.2, 99, 100) > 0.5;
-        const coreBlush = Math.max(pulse(7.6, 7.8, 9.2, 9.6), hold, lean);
+        const coreBlush = Math.max(pulse(7.6, 7.8, 9.2, 9.6), hold, lean, touch);
         const coreMouth = shiver > 0.3 ? "flat" : (hum > 0.5 || gaze > 0.5) ? "open" : "smile";
 
         const restBlink = s > 23.6 ? ((t % 4.7) > 4.55) : ((t % 4.5) > 4.36);
         const errBlink = sigh > 0.5 || (restBlink && hesitate < 0.1 && stiff < 0.1);
         const errWide = hesitate > 0.5 || stiff > 0.5;
         const errSoft = ((melt > 0.5 && gaze < 0.5) || s > 24) && stiff < 0.3 ? 1 : 0;
-        const errBlush = Math.max(hold * (1 - stiff * 0.5), shy, melt, gaze * 0.6);
+        const errBlush = Math.max(hold * (1 - stiff * 0.5), touch, shy, melt, gaze * 0.6);
         const errTuck = Math.max(hold * 0.45 * (1 - melt), stiff * 0.6);
         const glitchLevel = Math.max(
           clickBoost,
           pulse(5.9, 6.0, 6.3, 6.6) * 0.6, // he wraps his scarf round her
           pulse(9.6, 9.7, 9.95, 10.1) * 0.7, // she offers her hand
-          pulse(11.0, 11.1, 11.6, 12.0) * 0.75, // he takes it
+          pulse(TOUCH, TOUCH + 0.1, TOUCH + 0.5, TOUCH + 0.8) * 0.8, // their hands touch
           pulse(14.8, 14.9, 16.2, 16.6), // "I love you": he short-circuits from shyness
           pulse(16.5, 16.6, 17.8, 18.2) * 0.5, // still glitching while he answers
           pulse(20.8, 20.9, 21.2, 21.5) * 0.6, // the star is tied
@@ -1658,7 +1684,8 @@
           starX: errBodyX + 17, starY: 3,
           coreLookX, coreLookY, coreHappy, coreBlush, coreMouth,
           errLookX, errLookY, errBlink, errWide, errSoft, errBlush, errTuck,
-          surprise: Math.max(pulse(9.6, 9.75, 10.6, 10.9), pulse(14.8, 14.95, 15.7, 16.0)),
+          burst,
+          surprise: Math.max(touch, pulse(9.6, 9.75, 10.6, 10.9), pulse(14.8, 14.95, 15.7, 16.0)),
           heartsOn: melt > 0.6,
           notesOn: hum > 0.5,
           errX: errBodyX,
@@ -1676,6 +1703,7 @@
       let lastHeartSpawn = -10;
       let lastBreathSpawn = -10;
       let lastNoteSpawn = -10;
+      let lastTouchHeart = -10;
 
       // ------------------------------------------------- dynamic canvas & state --
       const sceneCanvas = document.getElementById("scene");
@@ -2637,6 +2665,12 @@
 
           // Buffer pixel -> screen point (for FX that must sit on a body part)
           const toScreen = (bx, by) => [charBox.x + (bx / CHAR_W) * charBox.w, charBox.y + (by / CHAR_H) * charBox.h];
+          // two little hearts pop out of their hands at the first touch
+          if (!state.paused && dt > 0 && pose.burst > 0 && pose.burst < 1 && t - lastTouchHeart > 3) {
+            lastTouchHeart = t;
+            const [hx, hy] = toScreen(pose.handX, pose.handY - 8);
+            for (const side of [-1, 1]) floatingFx.push({ kind: "heart", x: hx + side * charBox.w * 0.03, y: hy, vx: side * 12, vy: -26, life: 0, maxLife: 1.6, col: "#ff96b4" });
+          }
           if (pose.star > 0.72) {
             const [gx, gy] = toScreen(pose.starX, pose.starY + 4 + Math.sin(pose.s * 1.6) * 0.8);
             const gr = charBox.pxPerCol * 16 * (0.9 + 0.1 * Math.sin(t * 3));
@@ -2798,6 +2832,7 @@
         floatingFx.length = 0;
         lastHeartSpawn = -10;
         lastNoteSpawn = -10;
+        lastTouchHeart = -10;
         lastBreathSpawn = -10;
         if (state.paused) setPaused(false);
       }
