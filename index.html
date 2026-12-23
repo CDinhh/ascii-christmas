@@ -1619,9 +1619,66 @@
         tone("triangle", 1480, 0.5, 0.18, 0.11);
       };
 
+      // Frisk humming: a soft little tune, each note with a gentle vibrato
+      function humNote(freq, delay, dur) {
+        if (!audioCtx || audioCtx.state !== "running") return;
+        const at = audioCtx.currentTime + delay;
+        const osc = audioCtx.createOscillator(), vib = audioCtx.createOscillator();
+        const depth = audioCtx.createGain(), gain = audioCtx.createGain();
+        osc.frequency.value = freq;
+        vib.frequency.value = 5.5;
+        depth.gain.value = freq * 0.012;
+        vib.connect(depth).connect(osc.frequency);
+        gain.gain.setValueAtTime(0.001, at);
+        gain.gain.linearRampToValueAtTime(0.16, at + 0.09);
+        gain.gain.setValueAtTime(0.16, at + dur * 0.65);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+        osc.connect(gain).connect(audioCtx.destination);
+        for (const o of [osc, vib]) {
+          o.start(at);
+          o.stop(at + dur);
+        }
+      }
+      const humTune = () => [[659.3, 0.55], [784, 0.45], [880, 0.6], [784, 0.45], [659.3, 0.9]]
+        .reduce((at, [f, d]) => (humNote(f, at, d), at + d * 0.92), 0);
+      // filtered noise, swept between two pitches: wind and cloth
+      function swoosh(from, to, dur, vol, delay = 0, q = 1) {
+        if (!audioCtx || audioCtx.state !== "running") return;
+        const at = audioCtx.currentTime + delay;
+        const buf = audioCtx.createBuffer(1, Math.ceil(audioCtx.sampleRate * dur), audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const src = audioCtx.createBufferSource(), band = audioCtx.createBiquadFilter(), gain = audioCtx.createGain();
+        src.buffer = buf;
+        band.type = "bandpass";
+        band.Q.value = q;
+        band.frequency.setValueAtTime(from, at);
+        band.frequency.exponentialRampToValueAtTime(to, at + dur);
+        gain.gain.setValueAtTime(0.001, at);
+        gain.gain.linearRampToValueAtTime(vol, at + dur * 0.4);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+        src.connect(band).connect(gain).connect(audioCtx.destination);
+        src.start(at);
+      }
+      // cold: a gust, then her teeth chattering in two bursts
+      const shiverSfx = () => {
+        swoosh(350, 900, 1.6, 0.3, 0, 4);
+        for (const start of [0.25, 0.95]) for (let i = 0; i < 7; i++) tone("square", i % 2 ? 2100 : 1700, 0.025, 0.05, start + i * 0.065);
+      };
+      // the scarf: cloth sliding across, then a warm chord once it settles round her
+      const scarfSfx = () => {
+        swoosh(1800, 500, 0.9, 0.22);
+        swoosh(900, 2400, 0.8, 0.16, 1.0);
+      };
+      const warmChord = () => [523.3, 659.3, 784].forEach((f, i) => tone("sine", f, 0.9, 0.1, i * 0.08));
+
       let lastS = 0, lastA = 0, lastB = 0;
       function playStorySfx(pose) {
         const crossed = (at) => lastS < at && pose.s >= at;
+        if (crossed(0.3) || crossed(21.3)) humTune();
+        if (crossed(3.7)) shiverSfx();
+        if (crossed(5.9)) scarfSfx();
+        if (crossed(8.0)) warmChord();
         if (crossed(TOUCH)) touchDing();
         if (crossed(14.8)) glitchZap();
         if (crossed(20.7)) starChime();
