@@ -1096,9 +1096,17 @@
         const dx = a.hx - a.sx;
         const dy = a.hy - a.sy;
         const d = Math.max(0.001, Math.hypot(dx, dy));
-        const reach = Math.min(d, a.len - 0.01); // shortcut: hand clamps to arm length; elbows are not re-solved
+        const reach = Math.min(d, (a.bones ? a.bones[0] + a.bones[1] : a.len) - 0.01); // a hand too far away stops at full stretch
         const wx = a.sx + (dx / d) * reach;
         const wy = a.sy + (dy / d) * reach;
+        if (a.bones) {
+          // two-circle solve: the elbow sits where the upper arm and forearm meet, always on the same side
+          const [up, low] = a.bones;
+          const along = (up * up - low * low + reach * reach) / (2 * reach);
+          const out = Math.sqrt(Math.max(0, up * up - along * along));
+          a.ex = a.sx + (dx / d) * along - (dy / d) * out;
+          a.ey = a.sy + (dy / d) * along + (dx / d) * out;
+        }
         const fd = Math.max(0.001, Math.hypot(wx - a.ex, wy - a.ey));
         const ux = (wx - a.ex) / fd;
         const uy = (wy - a.ey) / fd;
@@ -1422,28 +1430,29 @@
         const by = pose.errBodyY;
         const sh = [bx - 12.5, by + 3];
         // crossed over the chest -> carries the scarf end to her -> hand on his knee -> on her hand
-        let h = [bx + 9, by + 17];
-        let e = [bx - 15, by + 18];
-        const reach = [pose.scarfEndX, pose.scarfEndY];
-        h = lerp2(h, reach, pose.uncross);
-        e = lerp2(e, [(sh[0] + reach[0]) / 2, (sh[1] + reach[1]) / 2 + 3.5], pose.uncross);
-        h = lerp2(h, [bx - 16, by + 33], pose.armDown);
-        e = lerp2(e, [bx - 16.5, by + 20], pose.armDown);
-        const k = Math.max(pose.hold, pose.twitch * 0.25);
-        h = lerp2(h, [pose.handX + 1, pose.handY - 1.4], k);
-        e = lerp2(e, [bx - 15, by + 16], k);
-        return vArm({ ...ERR_ARM, sx: sh[0], sy: sh[1], hx: h[0], hy: h[1], ex: e[0], ey: e[1], thumb: -1, handOnly, sleeve: ERR.sleeveBlack }); // black sleeves like the references, so the blue scarf reads apart
+        const swing = (from, to, k) => {
+          const a0 = Math.atan2(from[1] - sh[1], from[0] - sh[0]), a1 = Math.atan2(to[1] - sh[1], to[0] - sh[0]);
+          const turn = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+          const a = a0 + turn * k;
+          const r = lerp(Math.hypot(from[0] - sh[0], from[1] - sh[1]), Math.hypot(to[0] - sh[0], to[1] - sh[1]), k);
+          return [sh[0] + Math.cos(a) * r, sh[1] + Math.sin(a) * r];
+        };
+        let h = swing([bx + 9, by + 17], [pose.scarfEndX, pose.scarfEndY], pose.uncross);
+        h = swing(h, [bx - 16, by + 33], pose.armDown);
+        h = swing(h, [pose.handX + 1, pose.handY - 1.4], Math.max(pose.hold, pose.twitch * 0.25));
+        return vArm({ ...ERR_ARM, bones: [17.5, 17.5], sx: sh[0], sy: sh[1], hx: h[0], hy: h[1], thumb: -1, handOnly, sleeve: ERR.sleeveBlack }); // black sleeves like the references, so the blue scarf reads apart
       }
 
       function errArmR(pose) {
         const bx = pose.errBodyX;
         const by = pose.errBodyY;
-        // crossed (under the left forearm) -> raised hand pulling the string -> rests on his lap
-        let h = lerp2([bx - 8, by + 14], [bx + 19, by - 4], pose.raise);
-        let e = lerp2([bx + 15, by + 17], [bx + 21, by + 10], pose.raise);
-        h = lerp2(h, [bx + 8, by + 34], pose.rArmDown);
-        e = lerp2(e, [bx + 17, by + 22], pose.rArmDown);
-        return vArm({ ...ERR_ARM, sx: bx + 13.5, sy: by + 6, hx: h[0], hy: h[1], ex: e[0], ey: e[1], thumb: 1, sleeve: ERR.sleeveBlack });
+        // crossed (under the left forearm) -> raised hand pulling the string -> rests on his lap; degrees, y down
+        const mix = (a, b, c) => lerp(lerp(a, b, pose.raise), c, pose.rArmDown) * (Math.PI / 180);
+        const upper = mix(82, 28, 78), fore = mix(187, 262, 127);
+        const sx = bx + 13.5, sy = by + 6;
+        const ex = sx + Math.cos(upper) * 13.5, ey = sy + Math.sin(upper) * 13.5;
+        const hx = ex + Math.cos(fore) * 17, hy = ey + Math.sin(fore) * 17;
+        return vArm({ ...ERR_ARM, sx, sy, ex, ey, hx, hy, len: 99, thumb: 1, sleeve: ERR.sleeveBlack });
       }
 
       let errStringTip = null;
