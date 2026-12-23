@@ -112,6 +112,16 @@
       padding: 0 6px 0 2px;
     }
 
+    #bgm {
+      position: fixed;
+      left: 0;
+      bottom: 0;
+      width: 2px;
+      height: 2px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
     @media (max-width: 720px) {
       .hint {
         display: none;
@@ -132,8 +142,10 @@
   <nav class="controls" aria-label="Animation controls">
     <button id="toggleBtn" type="button">Pause</button>
     <button id="replayBtn" type="button">Replay</button>
-    <span class="hint">Click pair · Space: pause · R: replay</span>
+    <button id="musicBtn" type="button" aria-pressed="true" title="Undertale - His Theme (Orchestral Cover) · Osirois Music">Music on</button>
+    <span class="hint">Click pair · Space: pause · R: replay · M: music</span>
   </nav>
+  <div id="bgm" aria-hidden="true"></div>
 
   <script>
     (() => {
@@ -739,7 +751,8 @@
       let ART_SX = 1;
       let ART_SY = 1;
 
-      const INK = "rgb(34,26,44)";
+      const INK = "rgb(52,40,62)"; // facial lines only; shapes are edged with their own darker shade
+      const edgeOf = (c) => (typeof c === "string" ? c : `rgb(${(c[0] * 0.6) | 0},${(c[1] * 0.6) | 0},${(c[2] * 0.62) | 0})`);
       const LW = 0.75; // outline width in buffer units (about one ASCII cell)
       const TAU = Math.PI * 2;
       const rgb = (c, a = 1) => (typeof c === "string" ? c : `rgba(${c[0]},${c[1]},${c[2]},${a})`);
@@ -754,13 +767,13 @@
         for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
         g.closePath();
       }
-      // Filled shape with an ink outline: a doubled stroke under the fill leaves LW of ink outside
+      // Filled shape with a soft edge: a doubled stroke under the fill leaves LW of darker shade outside
       function inked(build, col, lw = LW) {
         g.beginPath();
         build();
         if (lw > 0) {
           g.lineWidth = lw * 2;
-          g.strokeStyle = INK;
+          g.strokeStyle = edgeOf(col);
           g.stroke();
         }
         g.fillStyle = rgb(col);
@@ -788,9 +801,9 @@
         g.strokeStyle = rgb(col);
         g.stroke();
       }
-      // Thick rounded limb along a polyline, ink outlined
+      // Thick rounded limb along a polyline, edged with its own darker shade
       function limb(pts, r, col) {
-        stroke(pts, 2 * r + 2 * LW, INK);
+        stroke(pts, 2 * r + 2 * LW, edgeOf(col));
         stroke(pts, 2 * r, col);
       }
       // Hatched blush like the references: soft pink patch + short diagonal strokes
@@ -824,11 +837,11 @@
         const ux = (wx - a.ex) / fd;
         const uy = (wy - a.ey) / fd;
         if (!a.handOnly) {
-          stroke([[a.sx, a.sy], [a.ex, a.ey]], 2 * a.r0 + 2 * LW, INK);
-          stroke([[a.ex, a.ey], [wx, wy]], 2 * a.r1 + 2 * LW, INK);
+          stroke([[a.sx, a.sy], [a.ex, a.ey]], 2 * a.r0 + 2 * LW, edgeOf(a.sleeve));
+          stroke([[a.ex, a.ey], [wx, wy]], 2 * a.r1 + 2 * LW, edgeOf(a.sleeve));
           stroke([[a.sx, a.sy], [a.ex, a.ey]], 2 * a.r0, a.sleeve);
           stroke([[a.ex, a.ey], [wx, wy]], 2 * a.r1, a.sleeve);
-          stroke([[wx - ux * 1.1, wy - uy * 1.1], [wx, wy]], 2 * a.r1 + 0.5 + 2 * LW, INK);
+          stroke([[wx - ux * 1.1, wy - uy * 1.1], [wx, wy]], 2 * a.r1 + 0.5 + 2 * LW, edgeOf(a.cuff));
           stroke([[wx - ux * 1.1, wy - uy * 1.1], [wx, wy]], 2 * a.r1 + 0.5, a.cuff);
         }
         const hx = wx + ux * 1.8;
@@ -840,7 +853,7 @@
 
       // ---------------------------------------------------------- CORE!Frisk --
       const FRISK = {
-        hair: [92, 79, 97], hairDk: [62, 52, 70], hairHi: [128, 112, 136],
+        hair: [92, 79, 97], hairDk: [62, 52, 70], hairHi: [150, 134, 160],
         skin: [238, 230, 248], skinSh: [204, 194, 226],
         eye: [24, 26, 46], eyeHi: [96, 106, 160], dot: [110, 175, 240],
         sweater: [126, 117, 142], sweaterSh: [104, 96, 122], stripe: [192, 192, 220], collar: [140, 130, 156], cuff: [148, 139, 164],
@@ -848,43 +861,66 @@
         blush: [255, 130, 160], mouth: [90, 52, 74], tongue: [228, 122, 142],
       };
 
+      // Sitting on the snow: shorts and shoes on the ground; shins and knees are drawn in front of the sweater
       function vFriskLegs(pose) {
         const F = FRISK;
         const cx = pose.coreBodyX;
         const by = pose.coreBodyY;
-        inked(() => poly([[cx - 10.4, by + 22.5], [cx + 10.4, by + 22.5], [cx + 10, by + 29], [cx + 1, by + 29.5], [cx, by + 27.5], [cx - 1, by + 29.5], [cx - 10, by + 29]]), F.shorts);
-        limb([[cx - 5, by + 28.5], [cx - 6.3, by + 45]], 1.95, F.skin);
-        limb([[cx + 5, by + 28.5], [cx + 5.8, by + 45]], 1.95, F.skin);
-        for (const lx of [cx - 7, cx + 6]) {
-          inked(() => ell(lx, by + 47.2, 3.5, 2.2), F.shoe);
-          stroke([[lx - 2.2, by + 46.3], [lx + 0.6, by + 46.0]], 0.45, F.shoeHi);
+        inked(() => poly([[cx - 11.5, by + 21], [cx + 11.5, by + 21], [cx + 12.5, by + 31.5], [cx - 12.5, by + 31.5]]), F.shorts);
+        for (const s of [-1, 1]) {
+          inked(() => ell(cx + s * 6.4, by + 32.4, 3.7, 2.2), F.shoe);
+          stroke([[cx + s * 6.4 - 2.2, by + 31.6], [cx + s * 6.4 + 0.6, by + 31.3]], 0.45, F.shoeHi);
         }
       }
 
-      // Bob like the references: full rounded volume wider than the face, clumped bangs that
-      // touch the eye tops, side locks curving along the cheeks to pointed tips, ends flicking out
+      function vFriskKnees(pose) {
+        const F = FRISK;
+        const cx = pose.coreBodyX;
+        const by = pose.coreBodyY;
+        for (const s of [-1, 1]) {
+          limb([[cx + s * 5, by + 16.5], [cx + s * 6, by + 30.4]], 1.9, F.skin);
+          inked(() => ell(cx + s * 4.9, by + 16.2, 2.7, 2.4), F.skin);
+          flat(() => ell(cx + s * 5.3, by + 21, 1.3, 3.6), F.skinSh);
+        }
+      }
+
+      // Hair after the reference: A-line bob (round crown, sides falling straight then flaring),
+      // blunt straight bangs split into thin strands, uneven ends, a sheen ring across the crown
       function vFriskHead(pose, cx, by) {
         const F = FRISK;
+        // one side of the silhouette from the crown down to the uneven ends (s = -1 left, 1 right)
+        const side = (s) => {
+          g.quadraticCurveTo(cx + s * 7, by - 23.6, cx + s * 10, by - 20);
+          g.quadraticCurveTo(cx + s * 12.6, by - 16.5, cx + s * 12.4, by - 11);
+          g.quadraticCurveTo(cx + s * 12.6, by - 6, cx + s * 13.8, by - 1.4);
+          g.lineTo(cx + s * 14.8, by + 1.6);
+          g.lineTo(cx + s * 12.9, by + 0.2);
+          g.lineTo(cx + s * 13.4, by + 2.6);
+          g.lineTo(cx + s * 11.4, by + 0.8);
+          g.lineTo(cx + s * 10.9, by + 2.2);
+          g.lineTo(cx + s * 9.2, by + 0.4);
+        };
         inked(() => {
-          g.moveTo(cx - 12.6, by - 11);
-          g.ellipse(cx, by - 12, 12.6, 11.6, 0, Math.PI, TAU);
-          g.quadraticCurveTo(cx + 13.6, by - 5, cx + 12.4, by - 1);
-          g.quadraticCurveTo(cx + 12.8, by + 0.6, cx + 13.2, by + 1.2);
-          g.lineTo(cx + 10.8, by + 0.6);
-          g.lineTo(cx + 11.2, by + 1.8);
-          g.lineTo(cx + 8, by + 0.4);
-          g.quadraticCurveTo(cx, by + 1.2, cx - 8, by + 0.4);
-          g.lineTo(cx - 11.2, by + 1.8);
-          g.lineTo(cx - 10.8, by + 0.6);
-          g.lineTo(cx - 13.2, by + 1.2);
-          g.quadraticCurveTo(cx - 12.8, by + 0.6, cx - 12.4, by - 1);
-          g.quadraticCurveTo(cx - 13.6, by - 5, cx - 12.6, by - 12);
+          g.moveTo(cx, by - 23.4);
+          side(1);
+          g.quadraticCurveTo(cx, by + 1.4, cx - 9.2, by + 0.4);
+          g.lineTo(cx - 10.9, by + 2.2);
+          g.lineTo(cx - 11.4, by + 0.8);
+          g.lineTo(cx - 13.4, by + 2.6);
+          g.lineTo(cx - 12.9, by + 0.2);
+          g.lineTo(cx - 14.8, by + 1.6);
+          g.lineTo(cx - 13.8, by - 1.4);
+          g.quadraticCurveTo(cx - 12.6, by - 6, cx - 12.4, by - 11);
+          g.quadraticCurveTo(cx - 12.6, by - 16.5, cx - 10, by - 20);
+          g.quadraticCurveTo(cx - 7, by - 23.6, cx, by - 23.4);
           g.closePath();
         }, F.hair);
-        flat(() => ell(cx, by - 1.6, 9, 3.4), F.hairDk);
+        flat(() => ell(cx, by - 1.4, 9.4, 3.4), F.hairDk);
+        // long strands down the sides
         for (const s of [-1, 1]) {
-          curve(cx + s * 11.4, by - 9, cx + s * 13, by - 4, cx + s * 12.4, by + 0.6, 0.5, F.hairDk);
-          curve(cx + s * 9.6, by - 6, cx + s * 10.6, by - 2, cx + s * 10.4, by + 1.2, 0.45, F.hairDk);
+          curve(cx + s * 10.4, by - 16, cx + s * 11.8, by - 7, cx + s * 13, by + 0.8, 0.6, F.hairHi);
+          curve(cx + s * 8.6, by - 18, cx + s * 10.6, by - 9, cx + s * 11.2, by + 1.2, 0.45, F.hairDk);
+          curve(cx + s * 11.4, by - 12, cx + s * 12.6, by - 5, cx + s * 14.2, by + 1.2, 0.45, F.hairHi);
         }
         inked(() => g.rect(cx - 2, by - 4, 4, 5), F.skinSh, LW * 0.8);
         // round cheeks, small soft chin
@@ -921,43 +957,50 @@
           curve(cx - 1.1, by - 3.3, cx, by - 2.4, cx + 1.1, by - 3.3, 0.7, INK);
         }
 
+        // side locks falling straight past the cheeks, ends tucked toward the chin
         for (const s of [-1, 1]) {
           inked(() => {
             g.moveTo(cx + s * 12.4, by - 12);
-            g.lineTo(cx + s * 8.6, by - 12.5);
-            g.quadraticCurveTo(cx + s * 7.7, by - 7, cx + s * 8.3, by - 1.4);
-            g.lineTo(cx + s * 8.8, by + 0.2);
-            g.quadraticCurveTo(cx + s * 9.5, by - 3, cx + s * 12.2, by - 1.2);
-            g.quadraticCurveTo(cx + s * 13.4, by - 6, cx + s * 12.4, by - 12);
+            g.lineTo(cx + s * 8.6, by - 11.2);
+            g.quadraticCurveTo(cx + s * 8.0, by - 6, cx + s * 8.4, by - 1.6);
+            g.lineTo(cx + s * 7.6, by + 0.4);
+            g.lineTo(cx + s * 9.6, by - 0.2);
+            g.lineTo(cx + s * 10.2, by + 1.4);
+            g.quadraticCurveTo(cx + s * 12, by - 3, cx + s * 12.4, by - 12);
             g.closePath();
           }, F.hair);
-          curve(cx + s * 9.9, by - 11, cx + s * 9.1, by - 6, cx + s * 9.4, by - 1.6, 0.45, F.hairDk);
+          curve(cx + s * 9.6, by - 10.4, cx + s * 9.2, by - 5, cx + s * 9.5, by - 0.6, 0.55, F.hairHi);
+          curve(cx + s * 10.9, by - 10.8, cx + s * 10.8, by - 5, cx + s * 11.2, by + 0.2, 0.4, F.hairDk);
         }
-        // bangs: [control, point] pairs right -> left, alternating clump tips (low) and valleys (high)
-        const bang = [
-          [8.8, -10.5, 7.4, -9.6], [6.4, -10.9, 6, -12.3], [5.6, -10.3, 4.4, -9.7], [3.4, -10.9, 3, -12.1],
-          [2.6, -10.1, 1.3, -9.4], [0.2, -10.7, -0.2, -11.9], [-0.8, -10.3, -1.8, -9.9], [-2.8, -10.9, -3.2, -12.2],
-          [-3.8, -10.1, -4.9, -9.5], [-5.8, -10.7, -6.3, -12.1], [-6.9, -10.3, -7.8, -10.1], [-9, -11.1, -9.4, -12.3],
-        ];
+        // blunt straight bangs just above the eyes, a few thin strand gaps along the edge
         inked(() => {
-          g.moveTo(cx - 12.4, by - 11);
-          g.ellipse(cx, by - 12, 12.4, 11.4, 0, Math.PI, TAU);
-          g.lineTo(cx + 12.4, by - 11);
-          g.lineTo(cx + 9.4, by - 11.4);
-          for (const [qx, qy, px, py] of bang) g.quadraticCurveTo(cx + qx, by + qy, cx + px, by + py);
+          g.moveTo(cx, by - 23.2);
+          g.quadraticCurveTo(cx + 7, by - 23.4, cx + 10, by - 19.8);
+          g.quadraticCurveTo(cx + 12.2, by - 16.4, cx + 12.2, by - 11.6);
+          g.lineTo(cx + 8.8, by - 10.4);
+          const edge = [7.2, 5.4, 3.4, 1.4, -0.8, -2.8, -4.8, -6.8, -8.8];
+          for (const x of edge) {
+            g.lineTo(cx + x + 0.35, by - 10.3);
+            g.lineTo(cx + x, by - 11.1);
+            g.lineTo(cx + x - 0.35, by - 10.3);
+          }
+          g.lineTo(cx - 12.2, by - 11.6);
+          g.quadraticCurveTo(cx - 12.2, by - 16.4, cx - 10, by - 19.8);
+          g.quadraticCurveTo(cx - 7, by - 23.4, cx, by - 23.2);
           g.closePath();
         }, F.hair);
-        // strands from the crown into each valley, and a broken sheen band
-        for (const v of [6.0, 3.0, -0.2, -3.2, -6.3]) curve(cx + v * 0.25, by - 21.5, cx + v * 0.85, by - 16, cx + v, by - 11.8, 0.45, F.hairDk);
-        for (const [a0, a1] of [[1.13, 1.3], [1.36, 1.46], [1.56, 1.72]]) {
+        for (const x of [6.3, 2.4, -1.8, -5.8]) curve(cx + x * 0.6, by - 18, cx + x * 0.95, by - 14, cx + x, by - 10.8, 0.4, F.hairDk);
+        for (const x of [4.4, 0.4, -3.8, 8.2, -7.8]) curve(cx + x * 0.6, by - 16.4, cx + x * 0.95, by - 13.4, cx + x, by - 11.2, 0.45, F.hairHi);
+        // sheen: a few short light arcs across the crown (a solid band reads as a helmet brim)
+        for (const [a0, a1, ry] of [[1.16, 1.3, 7.2], [1.36, 1.5, 7.6], [1.56, 1.66, 7.4], [1.72, 1.84, 7.0]]) {
           g.beginPath();
-          g.ellipse(cx, by - 12, 9.4, 8.6, 0, Math.PI * a0, Math.PI * a1);
-          g.lineWidth = 1.1;
+          g.ellipse(cx, by - 11, 10.6, ry + 4, 0, Math.PI * a0, Math.PI * a1);
+          g.lineWidth = 0.7;
           g.strokeStyle = rgb(F.hairHi);
           g.stroke();
         }
-        flat(() => ell(cx - 7.6, by - 16.4, 0.95, 0.85), F.dot);
-        for (const dx of [-5.7, -4.3, -2.9]) flat(() => ell(cx + dx, by - 16.9, 0.42, 0.42), F.dot);
+        flat(() => ell(cx - 7.6, by - 15.6, 0.95, 0.85), F.dot);
+        for (const dx of [-5.7, -4.3, -2.9]) flat(() => ell(cx + dx, by - 15.4, 0.42, 0.42), F.dot);
       }
 
       function vFriskUpper(pose) {
@@ -1001,7 +1044,7 @@
           body();
           g.clip();
           flat(() => g.rect(cx + 8, by, 6, 26), F.sweaterSh);
-          for (const sy of [10.5, 14.4]) flat(() => g.rect(cx - 13, by + sy, 26, 2.2), F.stripe);
+          for (const sy of [7.4, 10.8]) flat(() => g.rect(cx - 13, by + sy, 26, 2.2), F.stripe);
           stroke([[cx - 13, by + 21.8], [cx + 13, by + 21.8]], 0.4, INK);
           g.restore();
         });
@@ -1015,6 +1058,9 @@
         g.translate(-cx, -(by - 2));
         vFriskHead(pose, cx, by);
 
+        setLean(0, 0, dx);
+        vFriskKnees(pose);
+
         const o = pose.offer;
         const arm = { len: 40, r0: 2.4, r1: 2.1, sleeve: F.sweater, cuff: F.cuff, hand: F.skin };
         leaned(() => {
@@ -1024,8 +1070,8 @@
           stroke([[cx - 3.4, by - 0.6], [cx - 3.8, by + 1.0]], 0.4, F.sweaterSh);
           stroke([[cx + 3.4, by - 0.6], [cx + 3.8, by + 1.0]], 0.4, F.sweaterSh);
           // arms hang along the sides, hands rest on the lap; the right one reaches for his
-          vArm({ ...arm, sx: cx - 10, sy: by + 6.5, ex: cx - 11, ey: by + 15, hx: cx - 3.6, hy: by + 21, thumb: -1 });
-          vArm({ ...arm, sx: cx + 10, sy: by + 6.5, ex: lerp(cx + 11, cx + 12.6, o), ey: lerp(by + 15, by + 14.5, o), hx: lerp(cx + 3.6, pose.handX - 1.5, o), hy: lerp(by + 21, pose.handY, o), thumb: 1 });
+          vArm({ ...arm, sx: cx - 10, sy: by + 6.5, ex: cx - 12, ey: by + 12.5, hx: cx - 4.4, hy: by + 13.2, thumb: -1 });
+          vArm({ ...arm, sx: cx + 10, sy: by + 6.5, ex: lerp(cx + 12, cx + 12.8, o), ey: lerp(by + 12.5, by + 15, o), hx: lerp(cx + 4.4, pose.handX - 1.5, o), hy: lerp(by + 13.2, pose.handY, o), thumb: 1 });
         });
       }
 
@@ -1077,7 +1123,7 @@
         const k = Math.max(pose.hold, pose.twitch * 0.25);
         h = lerp2(h, [pose.handX + 1, pose.handY - 1.4], k);
         e = lerp2(e, [bx - 15, by + 16], k);
-        return vArm({ ...ERR_ARM, sx: sh[0], sy: sh[1], hx: h[0], hy: h[1], ex: e[0], ey: e[1], thumb: -1, handOnly, sleeve: ERR.sleeveBlue });
+        return vArm({ ...ERR_ARM, sx: sh[0], sy: sh[1], hx: h[0], hy: h[1], ex: e[0], ey: e[1], thumb: -1, handOnly, sleeve: ERR.sleeveBlack }); // black sleeves like the references, so the blue scarf reads apart
       }
 
       function errArmR(pose) {
@@ -1124,7 +1170,7 @@
         g.beginPath();
         poly(jacket);
         g.lineWidth = LW * 1.4;
-        g.strokeStyle = INK;
+        g.strokeStyle = edgeOf(E.jacket);
         g.stroke();
 
         errStringTip = errArmR(pose);
@@ -1318,7 +1364,7 @@
 
         const coreBodyX = lerp(47.0, 53.0, close);
         const errBodyX = lerp(94.0, 89.0, close);
-        const coreBodyY = 41.0 + coreBob * 0.6;
+        const coreBodyY = 57.0 + coreBob * 0.6; // seated on the snow, knees drawn up
         const errBodyY = 43.5 + errBob * 0.6;
         const coreShake = shiver > 0.3 ? Math.sin(t * 46) * 0.7 : 0;
         const humSway = Math.sin(s * 3.2) * 0.05 * hum;
@@ -1327,7 +1373,7 @@
         const errLean = -0.03 * stiff + -0.05 * melt * (1 - stiff) + (hesitate > 0.3 ? -0.02 : 0);
 
         const handX = (coreBodyX + errBodyX) * 0.5;
-        const handY = 66.0;
+        const handY = 78.0;
 
         // Points shared between the two (computed in leaned space)
         const errHeadY = errBodyY - 27;
@@ -2449,6 +2495,76 @@
 
       render(0, 0);
       requestAnimationFrame(frame);
+    })();
+
+    // Background music: "Undertale - His Theme (Orchestral Cover)" by Osirois Music, streamed with
+    // the YouTube player from 0:04 and looped. Browsers block sound until the first click/tap/key.
+    (() => {
+      const VIDEO = "GKiz8SvAqsY";
+      const START = 4;
+      const btn = document.getElementById("musicBtn");
+      let player = null;
+      let ready = false;
+      let started = false;
+      let on = true;
+
+      const apply = () => {
+        if (!ready || !started) return;
+        if (on) player.playVideo();
+        else player.pauseVideo();
+      };
+      const setOn = (next) => {
+        on = next;
+        btn.textContent = on ? "Music on" : "Music off";
+        btn.setAttribute("aria-pressed", String(on));
+        apply();
+      };
+
+      window.onYouTubeIframeAPIReady = () => {
+        player = new YT.Player("bgm", {
+          videoId: VIDEO,
+          playerVars: { start: START, controls: 0, disablekb: 1, playsinline: 1, rel: 0 },
+          events: {
+            onReady: () => {
+              ready = true;
+              player.setVolume(60);
+              apply();
+            },
+            onStateChange: (e) => {
+              if (e.data === YT.PlayerState.ENDED) {
+                player.seekTo(START, true);
+                player.playVideo();
+              }
+            },
+          },
+        });
+      };
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(tag);
+
+      const firstGesture = (e) => {
+        if (started || e.target === btn) return;
+        started = true;
+        apply();
+      };
+      window.addEventListener("pointerdown", firstGesture);
+      window.addEventListener("keydown", firstGesture);
+      btn.addEventListener("click", () => {
+        started = true;
+        setOn(!on);
+      });
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "m" || e.key === "M") setOn(!on);
+      });
+      // Replay restarts the song with the story
+      const restart = () => {
+        if (ready && started && on) player.seekTo(START, true);
+      };
+      document.getElementById("replayBtn").addEventListener("click", restart);
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "r" || e.key === "R") restart();
+      });
     })();
   </script>
 </body>
