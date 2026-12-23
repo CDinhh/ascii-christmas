@@ -534,6 +534,53 @@
           for (const d of [-1, 1]) ball(x + d * 0.055 * cyaw, y + sy + 0.045, z - d * 0.055 * syaw, 0.048, 260, rib, time);
           ball(x, y + sy + 0.025, z, 0.026, 90, rib, time, 0.7);
         };
+        // Penguin plush: painted flat in the coordinates of the original drawing, then turned into points with a
+        // puffed-up belly so it sits among the presents in the same ASCII as everything else
+        const penguin = (x, y, z, width, time) => {
+          const RES = 140, X0 = 270, Y0 = 330, SPAN = 1440; // drawing units covered by the sprite
+          const c = document.createElement("canvas");
+          c.width = RES;
+          c.height = Math.ceil((RES * 1240) / SPAN);
+          const q = c.getContext("2d", { willReadFrequently: true });
+          q.scale(RES / SPAN, RES / SPAN);
+          q.translate(-X0, -Y0);
+          const paint = (d, fill, line = 0) => {
+            const path = new Path2D(d);
+            q.fillStyle = fill;
+            q.fill(path);
+            if (line) {
+              q.lineWidth = line;
+              q.strokeStyle = "#14121a";
+              q.stroke(path);
+            }
+          };
+          const GREY = "#5c5e68";
+          paint("M335 1060 C285 1230 275 1420 290 1535 C345 1470 385 1380 385 1330 Z", GREY, 22); // left flipper
+          paint("M1572 930 C1650 1100 1700 1280 1688 1430 C1620 1390 1575 1330 1570 1300 Z", GREY, 22); // right flipper
+          paint("M490 1510 C385 1350 340 1180 348 1020 C365 720 500 560 660 480 L800 438 C850 385 960 345 1095 338 C1050 360 960 410 900 418 C1000 422 1110 425 1185 440 C1420 530 1510 720 1545 920 C1590 1130 1600 1300 1430 1510 C1200 1560 700 1570 490 1510 Z", GREY, 26); // body
+          paint("M490 1505 C390 1340 385 1120 440 940 C500 760 600 630 720 628 C850 622 890 700 900 868 L1012 862 C1012 740 1080 615 1180 612 C1300 610 1360 690 1430 800 C1540 990 1580 1200 1545 1370 C1500 1480 1400 1530 1300 1535 C1000 1550 700 1545 490 1505 Z", "#f1efe6", 16); // face and belly
+          paint("M660 800 C660 720 690 678 735 678 C785 678 795 720 793 780 C790 850 765 893 715 893 C665 893 655 850 660 800 Z", "#0c0b10");
+          paint("M1108 740 C1105 680 1135 660 1170 662 C1225 668 1255 770 1253 825 C1250 870 1220 885 1190 882 C1130 880 1110 800 1108 740 Z", "#0c0b10");
+          paint("M825 1012 C790 1005 800 960 830 935 C870 885 920 862 965 862 C1030 862 1085 905 1100 945 C1120 990 1100 1003 1060 1005 Z", "#ffce7e", 24); // beak
+          for (const d of ["M505 1515 C530 1450 590 1470 600 1478 C640 1440 700 1455 722 1478 C760 1455 850 1475 862 1520 C860 1560 830 1556 700 1560 C560 1556 520 1550 505 1515 Z",
+                           "M1085 1520 C1095 1460 1150 1430 1190 1462 C1220 1420 1300 1425 1325 1462 C1360 1435 1420 1470 1424 1515 C1420 1545 1390 1540 1250 1542 C1150 1540 1095 1545 1085 1520 Z"])
+            paint(d, "#ffce7e", 24); // feet
+          for (const d of ["M970 1110 L850 1050 L850 1180 Z", "M970 1110 L1090 1050 L1090 1180 Z", "M930 1075 h80 v75 h-80 Z"])
+            paint(d, "#d63440", 18); // gift bow
+          const img = q.getImageData(0, 0, c.width, c.height).data;
+          const unit = width / SPAN;
+          for (let py = 0; py < c.height; py++) {
+            for (let px = 0; px < RES; px++) {
+              const i = (py * RES + px) * 4;
+              if (img[i + 3] < 128) continue;
+              const u = X0 + (px * SPAN) / RES, v = Y0 + (py * SPAN) / RES;
+              const puff = Math.sqrt(Math.max(0, 1 - ((u - 965) / 720) ** 2 - ((v - 1020) / 700) ** 2));
+              const m = (0.9 + 0.18 * puff) * rng.uniform(0.82, 1.12);
+              push(x + (u - 965) * unit, y + (1560 - v) * unit, z + puff * width * 0.22,
+                Math.min(255, img[i] * m), Math.min(255, img[i + 1] * m), Math.min(255, img[i + 2] * m), time, 0, 0);
+            }
+          }
+        };
         // Grow a prop in from the ground up, point by point, like the tree (same 0.25 s jitter)
         const growIn = (start, T, height, dur) => {
           for (let i = start; i < t0.length; i++) {
@@ -645,6 +692,9 @@
           const [sx2, sz2] = at(206, 1.5);
           gift(sx2, BASE_Y, sz2, 0.3, 0.26, 0.28, 0.5, [60, 120, 230], [240, 240, 250], 0);
           growIn(g0, 3.6, 0.6, 0.9);
+          const g1 = t0.length;
+          penguin(1.03, BASE_Y, 0.9, 0.56, 0);
+          growIn(g1, 4.2, 0.45, 0.7);
         }
 
         // Pre-rotate hero points once by the fixed TREE_ANGLE (no spinning!)
