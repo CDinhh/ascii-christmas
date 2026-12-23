@@ -1462,10 +1462,10 @@
         const local = (x, y) => [x - bx + pose.errLean * (30 - (y - by)), y - by]; // a point in the scene, seen from his leaning frame
         const [ex, ey] = local(pose.scarfEndX, pose.scarfEndY);
         const [tx, ty] = local(pose.handX + 1, pose.handY - 1.4);
-        const arms = [9, 17, 14], knee = [-16, 33, 10];
+        const knee = [-16, 33, 10];
         let h;
         if (s >= 5.95 && s < 7.5) h = [ex, ey, track([[5.95, 13], [6.5, 20], [7.5, 6]], s)[0]]; // his hand carries the scarf
-        else if (s < 5.95) h = track([[5.2, ...arms], [5.42, 10.5, 18.5, 13], [5.7, -4, 9, 19], [5.95, ex, ey, 13]], s);
+        else if (s < 5.95) h = track([[4.9, ...knee], [5.45, -19, 17, 19], [5.95, ex, ey, 13]], s); // off his knee, up to the scarf
         else h = track([
           [7.5, ex, ey, 6], [7.68, ex + 2, ey - 3.5, 9], // lets go: the hand lifts clear, then drops back
           [8.15, -29, 21, 17], [8.6, -17, 34.2, 11], [8.8, -15.6, 32.4, 10], [9, ...knee],
@@ -1479,11 +1479,9 @@
         const { s, errBodyX: bx, errBodyY: by } = pose;
         const sway = Math.sin(s * 1.6) * 0.8; // the star tugs on the string
         const h = track([
-          [19.25, -8, 14, 12], [19.5, -9.5, 16.5, 11], // gathers
-          [19.8, 5, 10, 22], [20.15, 18.5, -7.5, 11], [20.32, 19, -5.5, 10], // sweeps up, settles
-          [20.55, 17.5, -1.5, 13], [20.78, 21, -9.5, 8], [21, 20, -6.5, 9], // pulls the knot tight and flicks the star out
-          [22.6, 20, -6.5, 9], [22.8, 20.5, -8, 9], // lets the string go
-          [23.15, 19, 14, 19], [23.42, 9, 35, 12], [23.6, 8.2, 32.8, 12], [23.8, 8, 34, 12], // the arm drops, lands on his lap
+          [19.1, 8, 34, 12], [19.5, 22, 23, 17], [19.85, 34, 2, 13], // off his lap and out in a wide, open arc
+          [20.3, 26, -25, 3], [20.6, 24.5, -25.5, 3], // reaches up toward the star, easing out at the top
+          [22.7, 24.5, -25.5, 3], [23.3, 34, -2, 12], [23.8, 23, 23, 17], [24.3, 8, 34, 12], // comes back down the same way
         ], s);
         const held = smoothstep(20.9, 21.3, s) * (1 - smoothstep(22.4, 22.8, s));
         return vArm({ ...ERR_ARM, ...bendArm([bx + 13, by + 5], [bx + h[0] + sway * 0.6 * held, by + h[1] + sway * held, h[2]], 17.2, 1), thumb: 1, sleeve: ERR.sleeveBlack });
