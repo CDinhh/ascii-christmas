@@ -1467,16 +1467,62 @@
         vStringStar(pose, tip);
       }
 
+      const LOVE_A = "I love you";
+      const LOVE_B = "I love you too";
+
+      // ------------------------------------------- synthesized sound effects --
+      let audioCtx = null;
+      const unlockAudio = () => {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+      };
+      for (const ev of ["pointerdown", "touchend", "keydown"]) window.addEventListener(ev, unlockAudio, { capture: true });
+
+      function tone(type, freq, dur, vol, delay = 0, endFreq = freq) {
+        if (!audioCtx || audioCtx.state !== "running") return;
+        const at = audioCtx.currentTime + delay;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, at);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, at + dur);
+        gain.gain.setValueAtTime(vol, at);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(at);
+        osc.stop(at + dur);
+      }
+      // robot talk: one blip per typed letter, high and soft for Frisk, low and buzzy for Error
+      const blipA = () => tone("triangle", 620 + Math.random() * 90, 0.07, 0.22);
+      const blipB = () => tone("square", 190 + Math.random() * 60, 0.06, 0.12);
+      const glitchZap = () => {
+        for (let i = 0; i < 14; i++) tone("sawtooth", 80 + Math.random() * 1500, 0.045, 0.1, i * 0.05);
+      };
+      const starChime = () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone("sine", f, 0.5, 0.14, i * 0.09));
+
+      let lastS = 0, lastA = 0, lastB = 0;
+      function playStorySfx(pose) {
+        const crossed = (at) => lastS < at && pose.s >= at;
+        if (crossed(14.8)) glitchZap();
+        if (crossed(20.7)) starChime();
+        if (pose.typedA > lastA && LOVE_A[pose.typedA - 1] !== " ") blipA();
+        if (pose.typedB > lastB && LOVE_B[pose.typedB - 1] !== " ") blipB();
+        lastS = pose.s;
+        lastA = pose.typedA;
+        lastB = pose.typedB;
+      }
+
       // Story (plays once, then rests in the cozy final state; Replay restarts it):
       //  1  0.0–3.6  Frisk hums and sways, Error sits arms crossed, glances at her
       //  2  3.6–8.4  Frisk shivers; Error notices, sighs, wraps his scarf end around her neck
       //  3  8.4–12.4 Frisk offers her hand; Error freezes (!) then slowly lays his hand on hers
-      //  4 12.4–15.4 Frisk leans on him; Error stiffens (!) then melts; hearts
-      //  5 15.4–20.0 Error pulls a blue string from his fingertip and ties a star; both look up
+      //  4 12.4–19.4 Frisk leans on him and says "I love you"; Error glitches from shyness,
+      //              stammers "I love you too", then melts; hearts
+      //  5 19.4–24.0 Error pulls a blue string from his fingertip and ties a star; both look up
       const SCENE_READY = 5.6; // tree, props and campfire are all up before the pair appears
       const STORY_DELAY = SCENE_READY + 0.8;
       function getCharacterPose(t, boostTime) {
-        const STORY_LOOP = 26; // story ~21 s + 5 s resting in the final pose, then it replays
+        const STORY_LOOP = 30; // story ~25 s + 5 s resting in the final pose, then it replays
         const raw = Math.max(0, t - STORY_DELAY);
         const s = raw % STORY_LOOP;
         const loopFade = Math.min(raw < STORY_LOOP ? 1 : smoothstep(0, 0.7, s), 1 - smoothstep(STORY_LOOP - 0.7, STORY_LOOP, s));
@@ -1484,7 +1530,7 @@
         const pulse = (a, b, c, d) => smoothstep(a, b, s) * (1 - smoothstep(c, d, s));
         const clickBoost = boostTime > 0 ? Math.min(1, boostTime / 1.4) : 0; // a click only glitches them
 
-        const hum = pulse(0.2, 0.6, 3.2, 3.6) + pulse(17.4, 17.8, 19.6, 20.2);
+        const hum = pulse(0.2, 0.6, 3.2, 3.6) + pulse(21.2, 21.6, 23.4, 24.0);
         const shiver = pulse(3.6, 3.8, 5.0, 5.3) * (1 - on(5.6, 7.2));
         const hug = pulse(3.5, 4.0, 6.2, 7.0); // cold: she wraps her arms around herself and hunches
         const notice = pulse(4.0, 4.3, 8.6, 9.0);
@@ -1498,13 +1544,14 @@
         const hesitate = pulse(9.6, 9.8, 10.9, 11.2);
         const hold = on(11.0, 12.4);
         const lean = on(12.6, 13.8);
-        const stiff = pulse(13.6, 13.8, 14.3, 14.6);
-        const melt = on(14.4, 15.2);
-        const raise = on(15.6, 16.4) * (1 - on(19.0, 19.8));
-        const rArmDown = on(19.0, 19.8);
-        const star = on(16.2, 17.2);
-        const stringAlpha = 1 - on(19.0, 19.8);
-        const gaze = on(17.0, 17.5);
+        const stiff = pulse(14.9, 15.1, 16.2, 16.5);
+        const shy = pulse(14.8, 15.1, 18.2, 18.8);
+        const melt = on(17.6, 18.4);
+        const raise = on(19.4, 20.2) * (1 - on(22.8, 23.6));
+        const rArmDown = on(22.8, 23.6);
+        const star = on(20.0, 21.0);
+        const stringAlpha = 1 - on(22.8, 23.6);
+        const gaze = on(20.8, 21.3);
 
         const coreBob = Math.sin(t * 2.0) * 0.5;
         const errBob = Math.sin(t * 2.0 + 1.2) * 0.45;
@@ -1517,7 +1564,7 @@
           return { k: (i + smoothstep(0.15, 0.85, f)) / n, lift: u > 0 && u < n ? Math.sin(f * Math.PI) : 0 };
         };
         const coreHop = hops(12.3, 13.5, 3);
-        const errHop = hops(14.5, 15.2, 1);
+        const errHop = hops(17.7, 18.4, 1);
 
         const coreBodyX = 47.0 + 7.0 * coreHop.k;
         const errBodyX = 94.0 - 4.0 * errHop.k;
@@ -1555,26 +1602,27 @@
         if (offer > 0.3) coreLookX = 1;
         if (hesitate > 0.3) { errLookX = -1; errLookY = 1; }
         if (hold > 0.5) { errLookX = -1; errLookY = 0; }
+        if (shy > 0.3 && s < 16.5) { errLookX = 1; errLookY = 1; } // too shy to look at her
         if (gaze > 0.5) { coreLookX = 1; coreLookY = -1.2; errLookX = 0.6; errLookY = -1.2; }
 
-        const coreHappy = (pulse(7.6, 7.8, 8.6, 8.8) > 0.5) || (pulse(12.2, 12.4, 13.6, 13.7) > 0.5) || (melt > 0.6 && gaze < 0.5) || pulse(19.0, 19.4, 99, 100) > 0.5;
+        const coreHappy = (pulse(7.6, 7.8, 8.6, 8.8) > 0.5) || (pulse(12.2, 12.4, 13.6, 13.7) > 0.5) || (melt > 0.6 && gaze < 0.5) || pulse(22.8, 23.2, 99, 100) > 0.5;
         const coreBlush = Math.max(pulse(7.6, 7.8, 9.2, 9.6), hold, lean);
         const coreMouth = shiver > 0.3 ? "flat" : (hum > 0.5 || gaze > 0.5) ? "open" : "smile";
 
-        const restBlink = s > 20 ? ((t % 4.7) > 4.55) : ((t % 4.5) > 4.36);
+        const restBlink = s > 23.6 ? ((t % 4.7) > 4.55) : ((t % 4.5) > 4.36);
         const errBlink = sigh > 0.5 || (restBlink && hesitate < 0.1 && stiff < 0.1);
         const errWide = hesitate > 0.5 || stiff > 0.5;
-        const errSoft = ((melt > 0.5 && gaze < 0.5) || s > 20.5) && stiff < 0.3 ? 1 : 0;
-        const errBlush = Math.max(hold * (1 - stiff * 0.5), melt, gaze * 0.6);
+        const errSoft = ((melt > 0.5 && gaze < 0.5) || s > 24) && stiff < 0.3 ? 1 : 0;
+        const errBlush = Math.max(hold * (1 - stiff * 0.5), shy, melt, gaze * 0.6);
         const errTuck = Math.max(hold * 0.45 * (1 - melt), stiff * 0.6);
         const glitchLevel = Math.max(
           clickBoost,
           pulse(5.9, 6.0, 6.3, 6.6) * 0.6, // he wraps his scarf round her
           pulse(9.6, 9.7, 9.95, 10.1) * 0.7, // she offers her hand
           pulse(11.0, 11.1, 11.6, 12.0) * 0.75, // he takes it
-          pulse(13.6, 13.7, 14.2, 14.5) * 0.9, // she leans on him, he stiffens
-          pulse(14.6, 14.7, 15.0, 15.3) * 0.6, // he melts
-          pulse(17.0, 17.1, 17.4, 17.7) * 0.6, // the star is tied
+          pulse(14.8, 14.9, 16.2, 16.6), // "I love you": he short-circuits from shyness
+          pulse(16.5, 16.6, 17.8, 18.2) * 0.5, // still glitching while he answers
+          pulse(20.8, 20.9, 21.2, 21.5) * 0.6, // the star is tied
           (s < 3.6 && t % 7.2 > 7.04) ? 0.3 : 0
         );
 
@@ -1590,13 +1638,16 @@
           starX: errBodyX + 17, starY: 3,
           coreLookX, coreLookY, coreHappy, coreBlush, coreMouth,
           errLookX, errLookY, errBlink, errWide, errSoft, errBlush, errTuck,
-          surprise: Math.max(pulse(9.6, 9.75, 10.6, 10.9), pulse(13.6, 13.75, 14.2, 14.5)),
+          surprise: Math.max(pulse(9.6, 9.75, 10.6, 10.9), pulse(14.8, 14.95, 15.7, 16.0)),
           heartsOn: melt > 0.6,
           notesOn: hum > 0.5,
           errX: errBodyX,
           glitchLevel, clickBoost, loopFade,
-          laLa: Math.max(pulse(0.4, 0.7, 3.0, 3.4), pulse(17.6, 17.9, 19.8, 20.2)),
-          okOk: Math.max(pulse(11.4, 11.7, 13.2, 13.6), pulse(18.2, 18.5, 20.2, 20.6)),
+          loveA: pulse(14.0, 14.2, 19.0, 19.4),
+          loveB: pulse(16.5, 16.7, 19.0, 19.4),
+          // typed letter counts; he gets stuck after the "I"
+          typedA: s < 14.1 ? 0 : Math.min(LOVE_A.length, 1 + Math.floor((s - 14.1) * 9)),
+          typedB: s < 16.6 ? 0 : Math.min(LOVE_B.length, 1 + Math.floor(Math.max(0, s - 17.3) * 10)),
         };
       }
 
@@ -2498,7 +2549,7 @@
       }
 
       // ----------------------------------- lightweight overlay (FX + bubbles + FG snow) --
-      function drawSpeechBubble(ctx, x, y, text, tint, borderTint, alpha, glitchX = 0) {
+      function drawSpeechBubble(ctx, x, y, text, typed, tint, borderTint, alpha, glitchX = 0, garble = false) {
         if (alpha <= 0.02) return;
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -2530,9 +2581,12 @@
         ctx.stroke();
 
         ctx.fillStyle = tint;
-        ctx.textAlign = "center";
+        ctx.textAlign = "left"; // the bubble is sized for the whole line, so letters do not shift while typing
         ctx.textBaseline = "middle";
-        ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+        let shown = text.slice(0, typed);
+        if (garble && shown) shown = shown.slice(0, -1) + "#%&@"[Math.floor(performance.now() / 60) % 4];
+        if (typed < text.length) shown += "_";
+        ctx.fillText(shown, bx + padX, by + bh / 2 + 0.5);
         ctx.restore();
       }
 
@@ -2572,7 +2626,7 @@
 
           // Spawn hearts, humming notes and frosty breath tied to the story beats
           if (!state.paused && dt > 0) {
-            const heartGap = pose.s > 20 ? 2.4 : 0.8;
+            const heartGap = pose.s > 23.6 ? 2.4 : 0.8;
             if (pose.heartsOn && t - lastHeartSpawn > heartGap) {
               lastHeartSpawn = t;
               const [hx, hy] = toScreen((pose.coreBodyX + pose.errBodyX) * 0.5 + 4, pose.coreBodyY - 24);
@@ -2661,27 +2715,31 @@
             octx.restore();
           }
 
-          // Speech bubbles: "La La ♪" while she hums, "Ok Ok..." when he gives in; they jitter with any glitch
+          // Speech bubbles type themselves out once the two are leaning together; his jitters and garbles with the glitch
+          if (!state.paused && dt > 0) playStorySfx(pose);
           {
             const gShift = pose.glitchLevel > 0.3 ? Math.sin(t * 70) * 2.4 : 0;
-            if (pose.laLa > 0.01) drawSpeechBubble(
+            if (pose.loveA > 0.01) drawSpeechBubble(
               octx,
               charBox.x + charBox.w * 0.31,
               charBox.y + charBox.h * 0.12,
-              "La La ♪",
+              LOVE_A,
+              pose.typedA,
               "#e8f0ff",
               "rgba(145, 184, 240, 0.72)",
-              pose.laLa * pose.loopFade
+              pose.loveA * pose.loopFade
             );
-            if (pose.okOk > 0.01) drawSpeechBubble(
+            if (pose.loveB > 0.01) drawSpeechBubble(
               octx,
               charBox.x + charBox.w * 0.67,
               charBox.y + charBox.h * 0.14,
-              "Ok Ok...",
+              LOVE_B,
+              pose.typedB,
               "#ffe278",
               "rgba(234, 62, 74, 0.76)",
-              pose.okOk * pose.loopFade,
-              gShift
+              pose.loveB * pose.loopFade,
+              gShift,
+              pose.glitchLevel > 0.3
             );
           }
         }
@@ -2740,6 +2798,8 @@
           py <= charBox.y + charBox.h + 16;
         if (hit) {
           state.clickTimer = 3.2;
+          unlockAudio();
+          glitchZap();
         }
       });
 
