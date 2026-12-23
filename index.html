@@ -59,9 +59,71 @@
       cursor: pointer;
     }
 
+    #start {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: grid;
+      place-items: center;
+      background: #000;
+      color: #f4f4f4;
+      font-size: clamp(14px, 2.2vw, 20px);
+      letter-spacing: 0.18em;
+      cursor: pointer;
+      transition: opacity 900ms ease, visibility 0s linear 900ms;
+    }
+
+    #start > div {
+      display: grid;
+      justify-items: center;
+      gap: 34px;
+    }
+
+    #start .go {
+      animation: blink 1.4s steps(1, end) infinite;
+    }
+
+    #start .rotate {
+      display: none;
+      justify-items: center;
+      gap: 14px;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: rgba(244, 244, 244, 0.6);
+    }
+
+    #start .phone {
+      width: 22px;
+      height: 38px;
+      border: 2px solid rgba(244, 244, 244, 0.75);
+      border-radius: 5px;
+      animation: turn 2.4s ease-in-out infinite;
+    }
+
+    @keyframes turn {
+      0%, 25% { transform: rotate(0deg); }
+      55%, 100% { transform: rotate(-90deg); }
+    }
+
+    @media (orientation: portrait) and (pointer: coarse) {
+      #start .rotate {
+        display: grid;
+      }
+    }
+
+    #start.gone {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+
   </style>
 </head>
 <body>
+  <div id="start" role="button" tabindex="0" aria-label="Start"><div><span class="go">[ Press any key ]</span><span class="rotate"><i class="phone"></i>Turn your phone sideways</span></div></div>
   <audio id="bgm" autoplay loop preload="auto">
     <source src="music/bgm.webm" type="audio/webm; codecs=opus">
     <source src="music/bgm.m4a" type="audio/mp4">
@@ -82,6 +144,8 @@
       const CH = 5;
       let ROWS = 200; // 200 rows on desktop/laptop, 150 on compact phones
       let H_ACTUAL = ROWS * CH;
+      let viewX = 0, viewY = 0, viewW = 0, viewH = 0; // CSS box of the scene canvas
+      let SPREAD = 1, LAMP_SPREAD = 1; // portrait pulls side pines / lamps inward
 
       const TREE_H = 2.5;
       const TREE_R = 1.15;
@@ -105,17 +169,6 @@
         [255, 125, 190],
         [255, 150, 40],
         [170, 90, 230],
-      ];
-
-      // Gifts arranged cleanly left & right behind/beside the seated pair
-      // [angleDeg, distance, [sx, sy, sz], yawDeg, boxColor, ribbonColor, delay]
-      const GIFTS = [
-        [168, 1.48, [0.54, 0.42, 0.48], 22,  [150, 100, 210], GOLD, 0.00],
-        [212, 1.42, [0.42, 0.54, 0.42], -18, [60, 170, 90],   RED,  0.22],
-        [238, 1.46, [0.52, 0.38, 0.46], 30,  RED,             GOLD, 0.44],
-        [322, 1.46, [0.44, 0.36, 0.44], 12,  [60, 100, 230],  RED,  0.66],
-        [348, 1.42, [0.48, 0.45, 0.48], -28, [235, 120, 40],  GOLD, 0.88],
-        [14,  1.48, [0.46, 0.34, 0.44], 18,  RED,             GOLD, 1.10],
       ];
 
       // Flanking background pine trees: [xOffset, zDepth, height, radius, brightness, hasLights, swayAmp, swaySpeed, phase]
@@ -354,81 +407,116 @@
           );
         }
 
-        // Gifts flanking left & right
-        for (const [deg, dist, size, yawDeg, boxCol, ribCol, delay] of GIFTS) {
-          const [sx, sy, sz] = size;
-          const a = (deg * Math.PI) / 180;
-          const yaw = (yawDeg * Math.PI) / 180;
-          const cyaw = Math.cos(yaw);
-          const syaw = Math.sin(yaw);
-          const bx = dist * Math.cos(a);
-          const by = BASE_Y + sy / 2;
-          const bz = dist * Math.sin(a);
-
+        // Winter props around the clearing (snowman, sled with a parcel, signpost, snowball pile).
+        // Placed by [angleDeg, distance] around the tree like the old gifts; they build in after the tree.
+        const at = (deg, dist) => [dist * Math.cos((deg * Math.PI) / 180), dist * Math.sin((deg * Math.PI) / 180)];
+        // Sphere surface shaded by its normal (lit from the upper front) so round props read as round
+        const ball = (cx, cy, cz, r, n, c, time, lit = 1) => {
+          for (let i = 0; i < n; i++) {
+            const vx = rng.normal(), vy = rng.normal(), vz = rng.normal();
+            const len = Math.hypot(vx, vy, vz) || 1;
+            const l = (0.62 + 0.38 * Math.max(0, (vy * 0.7 + vz * 0.5) / len)) * lit * rng.uniform(0.92, 1.05);
+            push(cx + (vx / len) * r, cy + (vy / len) * r, cz + (vz / len) * r, c[0] * l, c[1] * l, c[2] * l, time, 0, 0);
+          }
+        };
+        // Box surface (yawed), the same sampler the gifts used, with a lighter top face
+        const box = (cx, cy, cz, sx, sy, sz, yaw, c, time, n, top = c) => {
+          const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
           const areas = [sy * sz, sy * sz, sx * sz, sx * sz, sx * sy, sx * sy];
-          const totalArea = areas.reduce((acc, v) => acc + v, 0);
-          const cdf = new Float64Array(6);
-          let acc = 0;
-          for (let f = 0; f < 6; f++) {
-            acc += areas[f] / totalArea;
-            cdf[f] = acc;
-          }
-          const w = (0.06 * (sx + sz)) / 1.0;
-
-          for (let i = 0; i < 5200; i++) {
-            const u = rng.rand();
-            let face = 5;
-            for (let f = 0; f < 6; f++) {
-              if (u < cdf[f]) {
-                face = f;
-                break;
-              }
-            }
-            let px = (rng.rand() - 0.5) * sx;
-            let py = (rng.rand() - 0.5) * sy;
-            let pz = (rng.rand() - 0.5) * sz;
-            let nx = 0;
-            let nz = 0;
-
-            const axis = (face / 2) | 0;
+          const tot = areas.reduce((q, v) => q + v, 0);
+          for (let i = 0; i < n; i++) {
+            let u = rng.rand() * tot, face = 0;
+            while (face < 5 && u > areas[face]) u -= areas[face++];
+            let px = (rng.rand() - 0.5) * sx, py = (rng.rand() - 0.5) * sy, pz = (rng.rand() - 0.5) * sz;
             const sign = face % 2 ? 1 : -1;
-            if (axis === 0) {
-              px = (sign * sx) / 2;
-              nx = sign;
-            } else if (axis === 1) {
-              py = (sign * sy) / 2;
-            } else {
-              pz = (sign * sz) / 2;
-              nz = sign;
-            }
-
-            const isRib = (Math.abs(px) < w && nx === 0) || (Math.abs(pz) < w && nz === 0);
-            const c = isRib ? ribCol : boxCol;
-            const m = rng.uniform(0.85, 1.1);
-            const time = 4.4 + delay + (py / sy + 0.5) * 0.35 + (isRib ? 0.25 : 0);
-
-            const rx = px * cyaw + pz * syaw + bx;
-            const rz = -px * syaw + pz * cyaw + bz;
-            push(rx, py + by, rz, c[0] * m, c[1] * m, c[2] * m, time, 0, 0);
+            const axis = face >> 1;
+            if (axis === 0) px = (sign * sx) / 2;
+            else if (axis === 1) py = (sign * sy) / 2;
+            else pz = (sign * sz) / 2;
+            const cc = axis === 1 && sign > 0 ? top : c;
+            const m = rng.uniform(0.82, 1.08) * (axis === 0 ? 0.8 : 1);
+            push(px * cyaw + pz * syaw + cx, py + cy, -px * syaw + pz * cyaw + cz, cc[0] * m, cc[1] * m, cc[2] * m, time, 0, 0);
           }
-
+        };
+        const SNOW = [228, 236, 252];
+        const WOOD = [128, 84, 52];
+        const WOOD_DK = [92, 58, 36];
+        {
+          // Snowman (front left): three snowballs, coal eyes and buttons, carrot nose, red scarf, twig arms
+          const [x, z] = at(160, 1.5);
+          const T = 4.4;
+          ball(x, BASE_Y + 0.25, z, 0.27, 5200, SNOW, T);
+          ball(x, BASE_Y + 0.63, z, 0.2, 3200, SNOW, T + 0.2);
+          ball(x, BASE_Y + 0.93, z, 0.145, 2000, SNOW, T + 0.4);
+          for (const ex of [-0.05, 0.05]) ball(x + ex, BASE_Y + 0.96, z + 0.13, 0.022, 60, [24, 22, 30], T + 0.7, 0.6);
+          for (const by of [0.56, 0.66, 0.76]) ball(x, BASE_Y + by, z + 0.2 - Math.abs(by - 0.66) * 0.25, 0.022, 50, [24, 22, 30], T + 0.7, 0.6);
+          for (let i = 0; i < 160; i++) {
+            const k = rng.rand();
+            const r = 0.03 * (1 - k);
+            const a = rng.rand() * Math.PI * 2;
+            push(x + 0.03 * k + Math.cos(a) * r, BASE_Y + 0.92 + Math.sin(a) * r, z + 0.14 + 0.14 * k, 245, 128, 40, T + 0.8, 0, 0);
+          }
+          for (let i = 0; i < 1200; i++) {
+            const a = rng.rand() * Math.PI * 2;
+            const yy = rng.uniform(-0.035, 0.035);
+            push(x + Math.cos(a) * 0.165, BASE_Y + 0.8 + yy, z + Math.sin(a) * 0.165, 214, 48, 60, T + 0.9, 0, 0);
+          }
+          box(x + 0.06, BASE_Y + 0.68, z + 0.16, 0.07, 0.2, 0.03, 0.2, [196, 40, 54], T + 0.9, 300);
           for (const sgn of [-1, 1]) {
-            const ox = sgn * 0.07;
-            const oy = sy / 2 + 0.03;
-            for (let i = 0; i < 85; i++) {
-              const vx = rng.normal();
-              const vy = rng.normal();
-              const vz = rng.normal();
-              const len = Math.hypot(vx, vy, vz) || 1;
-              const s = 0.055 / len;
-              const px = ox + vx * s;
-              const py = oy + vy * s;
-              const pz = vz * s;
-              const rx = px * cyaw + pz * syaw + bx;
-              const rz = -px * syaw + pz * cyaw + bz;
-              push(rx, py + by, rz, ribCol[0], ribCol[1], ribCol[2], 5.3 + delay, 0, 0);
+            for (let i = 0; i < 260; i++) {
+              const k = rng.rand();
+              const fork = k > 0.7 && i % 3 === 0 ? (k - 0.7) * 0.35 : 0;
+              push(x + sgn * (0.18 + 0.28 * k), BASE_Y + 0.66 + 0.16 * k + fork, z + rng.uniform(-0.012, 0.012), WOOD_DK[0], WOOD_DK[1], WOOD_DK[2], T + 1.0, 0, 0);
             }
           }
+        }
+        {
+          // Wooden sled with a small wrapped parcel (front right)
+          const [x, z] = at(18, 1.45);
+          const yaw = -0.35;
+          const cy = Math.cos(yaw), sy = Math.sin(yaw);
+          const P = (px, pz) => [x + px * cy + pz * sy, z - px * sy + pz * cy];
+          const T = 4.7;
+          for (const side of [-0.17, 0.17]) {
+            for (let i = 0; i < 900; i++) {
+              const k = rng.rand();
+              const along = -0.36 + 0.72 * k;
+              const curl = along > 0.26 ? Math.sin(((along - 0.26) / 0.12) * Math.PI * 0.5) * 0.12 : 0;
+              const [px, pz] = P(side + rng.uniform(-0.012, 0.012), along - curl * 0.2);
+              push(px, BASE_Y + 0.02 + curl + rng.uniform(0, 0.02), pz, 176, 44, 46, T, 0, 0);
+            }
+            for (const along of [-0.22, 0.12]) {
+              const [px, pz] = P(side, along);
+              box(px, BASE_Y + 0.08, pz, 0.03, 0.12, 0.03, yaw, WOOD_DK, T + 0.1, 120);
+            }
+          }
+          for (const along of [-0.26, -0.12, 0.02, 0.16]) {
+            const [px, pz] = P(0, along);
+            box(px, BASE_Y + 0.15, pz, 0.44, 0.03, 0.1, yaw, WOOD, T + 0.2, 700, [168, 118, 76]);
+          }
+          const [gx, gz] = P(0, -0.06);
+          box(gx, BASE_Y + 0.28, gz, 0.26, 0.22, 0.24, yaw + 0.2, [60, 104, 220], T + 0.4, 2600);
+          box(gx, BASE_Y + 0.28, gz, 0.04, 0.226, 0.246, yaw + 0.2, GOLD, T + 0.5, 500);
+          box(gx, BASE_Y + 0.28, gz, 0.266, 0.226, 0.04, yaw + 0.2, GOLD, T + 0.5, 500);
+          ball(gx, BASE_Y + 0.42, gz, 0.045, 140, GOLD, T + 0.6);
+        }
+        {
+          // Signpost with two arrow boards, snow on top (back left)
+          const [x, z] = at(222, 1.45);
+          const T = 5.0;
+          box(x, BASE_Y + 0.45, z, 0.07, 0.9, 0.07, 0, WOOD_DK, T, 1400);
+          box(x + 0.12, BASE_Y + 0.74, z, 0.42, 0.13, 0.04, 0.25, WOOD, T + 0.2, 1500, SNOW);
+          box(x - 0.1, BASE_Y + 0.55, z, 0.38, 0.12, 0.04, -0.4, WOOD, T + 0.3, 1400, SNOW);
+          ball(x, BASE_Y + 0.92, z, 0.06, 200, SNOW, T + 0.4);
+          ball(x, BASE_Y + 0.06, z, 0.12, 600, SNOW, T + 0.1);
+        }
+        {
+          // Snowball pile (back right) and a lone snowball by the sled
+          const [x, z] = at(325, 1.45);
+          const T = 5.2;
+          for (const [dx, dy, dz] of [[-0.12, 0.09, 0], [0.12, 0.09, 0.02], [0, 0.09, 0.16], [0, 0.24, 0.06]]) ball(x + dx, BASE_Y + dy, z + dz, 0.1, 900, SNOW, T + dy);
+          const [lx, lz] = at(350, 1.6);
+          ball(lx, BASE_Y + 0.08, lz, 0.08, 500, SNOW, T + 0.3);
         }
 
         // Pre-rotate hero points once by the fixed TREE_ANGLE (no spinning!)
@@ -1527,7 +1615,8 @@
           kind: "star",
         });
 
-        for (const [lx, lz] of LAMPS) {
+        for (const [lx0, lz] of LAMPS) {
+          const lx = lx0 * LAMP_SPREAD;
           const ly = BASE_Y + 1.36;
           const ty = ly * COS_TILT - lz * SIN_TILT;
           const tz = ly * SIN_TILT + lz * COS_TILT;
@@ -1571,12 +1660,35 @@
         overlayCanvas.width = Math.round(vw * dpr);
         overlayCanvas.height = Math.round(vh * dpr);
 
-        ROWS = vw < 640 ? 150 : 200;
+        const aspect = Math.max(0.46, Math.min(3.0, vw / vh));
+        let nextCols;
+        if (vw < 640) {
+          // Phones: every glyph pixel covers a whole number of device pixels, so the ASCII stays crisp
+          // instead of being resampled into a grainy blur; the canvas is sized to that exact box
+          const devW = vw * dpr;
+          const devH = vh * dpr;
+          const px = Math.max(1, Math.ceil(devH / (CH * 200)));
+          ROWS = Math.floor(devH / (CH * px));
+          nextCols = Math.floor(devW / (CW * px));
+          viewW = (nextCols * CW * px) / dpr;
+          viewH = (ROWS * CH * px) / dpr;
+        } else {
+          ROWS = 200;
+          nextCols = Math.max(90, Math.round((ROWS * CH * aspect) / CW));
+          viewW = vw;
+          viewH = vh;
+        }
+        viewX = Math.floor((vw - viewW) / 2);
+        viewY = Math.floor((vh - viewH) / 2);
+        sceneCanvas.style.left = viewX + "px";
+        sceneCanvas.style.top = viewY + "px";
+        sceneCanvas.style.width = viewW + "px";
+        sceneCanvas.style.height = viewH + "px";
         H_ACTUAL = ROWS * CH;
         const scaleR = H_ACTUAL / 805;
-
-        const aspect = Math.max(0.46, Math.min(3.0, vw / vh));
-        const nextCols = Math.max(90, Math.round((H_ACTUAL * aspect) / CW));
+        // Portrait: side pines and lamps move toward the centre so they stay in frame behind the pair
+        SPREAD = aspect < 0.85 ? 0.5 : 1;
+        LAMP_SPREAD = aspect < 0.85 ? 0.74 : 1;
 
         COLS = nextCols;
         W = COLS * CW;
@@ -1586,7 +1698,7 @@
         const baseFocal = (2250.0 * H_ACTUAL) / 900;
         const fitScale = Math.max(0.54, Math.min(1.0, W / (840 * scaleR)));
         FOCAL = baseFocal * fitScale;
-        HALF_H = aspect < 0.85 ? H_ACTUAL * 0.48 : H_ACTUAL * 0.5;
+        HALF_H = aspect < 0.85 ? H_ACTUAL * 0.56 : H_ACTUAL * 0.5;
 
         sceneCanvas.width = W;
         sceneCanvas.height = H_ACTUAL;
@@ -1640,11 +1752,11 @@
         const startY = Math.round(anchorCellY - outH * (GROUND_Y / CHAR_H));
 
         // Update screen-space hitbox & anchor for floating hearts / speech bubbles
-        const pxPerCol = (vw / W) * CW;
-        const pxPerRow = (vh / H_ACTUAL) * CH;
+        const pxPerCol = (viewW / W) * CW;
+        const pxPerRow = (viewH / H_ACTUAL) * CH;
         charBox = {
-          x: startX * pxPerCol,
-          y: startY * pxPerRow,
+          x: viewX + startX * pxPerCol,
+          y: viewY + startY * pxPerRow,
           w: outW * pxPerCol,
           h: outH * pxPerRow,
           cellScale,
@@ -1843,6 +1955,8 @@
               const z0 = bPos[pIdx + 2];
 
               const ti = bTreeIdx[i];
+              if (ti >= 0) x0 += BG_TREES[ti][0] * (SPREAD - 1);
+              else x0 += (x0 < 0 ? -1.98 : 1.98) * (LAMP_SPREAD - 1);
               if (ti >= 0) {
                 const h = bRelH[i];
                 const dx = treeSway[ti] * h * h;
@@ -1879,7 +1993,7 @@
           for (let ti = 0; ti < ranges.length; ti++) {
             const tr = ranges[ti];
             const kEst = FOCAL / (CAM_DIST - tr.oz * COS_TILT);
-            const sxEst = HALF_W + tr.ox * kEst;
+            const sxEst = HALF_W + tr.ox * SPREAD * kEst;
             const halfW = 1.25 * kEst;
             if (sxEst + halfW < 0 || sxEst - halfW > W) continue;
             renderBgSlice(tr.start, tr.end);
@@ -2356,6 +2470,7 @@
       const state = {
         t: 0,
         paused: false,
+        started: false, // the story waits behind the start screen
         clickTimer: 0,
         last: performance.now(),
       };
@@ -2418,7 +2533,7 @@
         if (dt > 0.1) dt = 0.1;
 
         if (!state.paused) {
-          state.t += dt;
+          if (state.started) state.t += dt;
           if (state.clickTimer > 0) state.clickTimer = Math.max(0, state.clickTimer - dt);
           stepSnow(snowBg, dt);
           stepSnow(snowFg, dt);
@@ -2427,6 +2542,25 @@
         render(state.t, state.paused ? 0 : dt);
         requestAnimationFrame(frame);
       }
+
+      // Start screen: the first key/tap lifts it and starts the story (and, through that gesture, the music)
+      const startEl = document.getElementById("start");
+      if (matchMedia("(pointer: coarse)").matches) startEl.querySelector(".go").textContent = "[ Tap to begin ]";
+      const begin = () => {
+        if (state.started) return;
+        state.started = true;
+        state.t = 0;
+        startEl.classList.add("gone");
+        // Phones held upright: go fullscreen and turn to landscape where the browser allows it (Android)
+        if (matchMedia("(orientation: portrait) and (pointer: coarse)").matches && document.documentElement.requestFullscreen) {
+          document.documentElement
+            .requestFullscreen()
+            .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape"))
+            .catch(() => {});
+        }
+      };
+      startEl.addEventListener("pointerdown", begin);
+      window.addEventListener("keydown", begin);
 
       render(0, 0);
       requestAnimationFrame(frame);
