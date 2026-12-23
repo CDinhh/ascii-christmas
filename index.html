@@ -2298,8 +2298,8 @@
         };
         const bob = Math.sin(t * 5) * 1.6; // sleigh
         const deer = [0, 1, 2].map((i) => {
-          const phase = t * 8 - i * 1.9;
-          return { x: 46 + i * 24, y: 20 - i * 2 + Math.sin(phase) * 3.2, stride: Math.cos(phase), tuck: Math.max(0, Math.sin(phase)) };
+          const cycle = t * 1.7 - i * 0.22; // gallop strides; each animal a beat behind the one in front
+          return { x: 46 + i * 24, y: 20 - i * 2 + Math.sin(cycle * Math.PI * 2) * 1.4, cycle };
         });
         line("#e8c35a", 0.9, [[24, 21 + bob], ...deer.map((d) => [d.x + 5, d.y - 1])]); // reins stretch with the leaps
         sg.save();
@@ -2334,15 +2334,24 @@
         blob("#f1d0b0", 13 + wave * 3, 7 - Math.abs(wave) * 2, 1.8, 1.8);
         sg.restore();
         // reindeer
-        deer.forEach(({ x, y, stride, tuck }, i) => {
-          // four legs, each foot with its own spot so none hide another; the far pair is darker
-          const kick = 3.5 * (stride * 0.5 + 0.5); // back pair kicks back as the front pair reaches out
-          for (const [hip, foot, colour] of [
-            [-6.5, -10 - kick, "#7a5034"],
-            [-2.5, -3 - kick, "#b07c52"],
-            [2.5, 3 + kick, "#b07c52"],
-            [6.5, 10.5 + kick, "#7a5034"],
-          ]) line(colour, 2.1, [[x + hip, y + 2], [x + (hip + foot) / 2 + (foot < 0 ? 1.5 : -0.5), y + 7 - tuck * 1.5], [x + foot, y + 11 - tuck * 3]]);
+        // Two bones per leg. The hoof sweeps back while down and lifts as it swings forward; the joint is solved
+        // from hip and hoof, bulging forward on a foreleg and backward on a hind leg.
+        const leg = (hx, hy, phase, front, colour) => {
+          const a = phase * Math.PI * 2;
+          const fx = hx + Math.cos(a) * 4.6 + (front ? 0.8 : -0.8);
+          const fy = hy + 9 - Math.max(0, -Math.sin(a)) * 4;
+          const d = Math.min(10.7, Math.hypot(fx - hx, fy - hy));
+          const bend = Math.sqrt(Math.max(0, 5.4 * 5.4 - (d / 2) ** 2)) * (front ? 1 : -1);
+          const jx = (hx + fx) / 2 + ((fy - hy) / d) * bend, jy = (hy + fy) / 2 - ((fx - hx) / d) * bend;
+          line(colour, 2.3, [[hx, hy], [jx, jy]]);
+          line(colour, 1.7, [[jx, jy], [fx, fy]]);
+          blob("#4a3022", fx, fy, 1.2, 1); // hoof
+        };
+        deer.forEach(({ x, y, cycle }, i) => {
+          leg(x - 3.5, y + 2, cycle + 0.18, false, "#6e4830"); // far pair first, darker, a little out of step
+          leg(x + 7, y + 1.5, cycle + 0.68, true, "#6e4830");
+          leg(x - 6, y + 2, cycle, false, "#a8744a");
+          leg(x + 4.5, y + 2, cycle + 0.5, true, "#a8744a");
           blob("#a8744a", x, y, 8, 4);
           blob("#e8d8c0", x - 8, y - 1.5, 2, 1.6); // tail
           line("#a8744a", 3.2, [[x + 5, y - 1], [x + 10, y - 7]]);
@@ -2358,7 +2367,7 @@
       function stampSanta(t) {
         const u = santaProgress(t);
         if (u > 1) return;
-        const w = Math.round(Math.min(92, COLS * 0.66)), h = Math.round((w * 40) / 110);
+        const w = Math.round(Math.min(100, COLS * 0.7)), h = Math.round((w * 40) / 110);
         if (santaCanvas.width !== w || santaCanvas.height !== h) {
           santaCanvas.width = w;
           santaCanvas.height = h;
@@ -2391,8 +2400,8 @@
             if (img[i + 3] < 60) continue;
             const tick = Math.floor(t * 6 + noise(ox, oy) * 6); // each cell re-rolls at its own moment
             const roll = noise(ox + tick * 17, oy - tick * 11);
-            if (roll < (img[i + 3] < 200 ? 0.3 : 0.05)) continue; // ragged, shimmering outline
-            const m = 0.4 + 0.8 * noise(oy + tick * 5, ox + tick * 3);
+            if (roll < (img[i + 3] < 200 ? 0.25 : 0.02)) continue; // ragged, shimmering outline
+            const m = 0.62 + 0.55 * noise(oy + tick * 5, ox + tick * 3); // never so dark that thin legs break up
             put(x0 + ox, y0 + oy, img[i] * m, img[i + 1] * m, img[i + 2] * m);
           }
         }
