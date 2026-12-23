@@ -609,7 +609,7 @@
               if (!c) continue;
               const u = (px + 0.5) / cols - 0.5, v = (py + 0.5) / PENGUIN.length - 0.55;
               const puff = Math.sqrt(Math.max(0, 1 - 3 * (u * u + v * v)));
-              const m = (0.62 + 0.18 * puff) * rng.uniform(0.78, 1.16) * (row[px] === "o" ? 1.3 : 1); // beak and feet stay readable
+              const m = (0.72 + 0.2 * puff) * rng.uniform(0.78, 1.16) * (row[px] === "o" ? 1.3 : 1); // beak and feet stay readable
               push(x + u * width, y + (PENGUIN.length - py) * unit, z + puff * width * 0.2, c[0] * m, c[1] * m, c[2] * m, time, 0, 0);
             }
           });
@@ -726,8 +726,8 @@
           gift(sx2, BASE_Y, sz2, 0.3, 0.26, 0.28, 0.5, [60, 120, 230], [240, 240, 250], 0);
           growIn(g0, 3.6, 0.6, 0.9);
           const g1 = t0.length;
-          penguin(1.03, BASE_Y, 0.9, 0.56, 0);
-          growIn(g1, 4.2, 0.45, 0.7);
+          penguin(px + 0.24, BASE_Y + 0.45, pz + 0.2, 0.36, 0); // sits on the green present, out of the spotlight
+          growIn(g1, 4.4, 0.8, 0.6);
         }
 
         // Pre-rotate hero points once by the fixed TREE_ANGLE (no spinning!)
