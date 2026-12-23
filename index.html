@@ -1032,6 +1032,29 @@
         stroke(pts, 2 * r + 2 * LW, edgeOf(col));
         stroke(pts, 2 * r, col);
       }
+      // Light on cloth: clipped to the garment, brighter up top and toward the fire (her side), darker low and away
+      function drape(build, x0, x1, y0, y1, k = 1) {
+        g.save();
+        g.beginPath();
+        build();
+        g.clip();
+        for (const [ax, ay, bx, by, stops] of [
+          [0, y0, 0, y1, [[0, `rgba(196,208,255,${0.16 * k})`], [0.45, "rgba(0,0,0,0)"], [1, `rgba(8,4,26,${0.46 * k})`]]],
+          [x0, 0, x1, 0, [[0, `rgba(255,170,110,${0.2 * k})`], [0.4, "rgba(0,0,0,0)"], [1, `rgba(10,6,40,${0.34 * k})`]]],
+        ]) {
+          const grad = g.createLinearGradient(ax, ay, bx, by);
+          for (const [at, col] of stops) grad.addColorStop(at, col);
+          g.fillStyle = grad;
+          g.fillRect(x0 - 8, y0 - 8, x1 - x0 + 16, y1 - y0 + 16);
+        }
+        g.restore();
+      }
+      // a crease: the shadowed valley and the lit ridge beside it
+      function crease(x0, y0, cx, cy, x1, y1, w = 1.2, k = 1) {
+        curve(x0, y0, cx, cy, x1, y1, w, `rgba(10,6,28,${0.68 * k})`);
+        curve(x0, y0 - w * 0.85, cx, cy - w * 0.85, x1, y1 - w * 0.85, w * 0.65, `rgba(214,206,255,${0.46 * k})`);
+      }
+
       // Hatched blush like the references: soft pink patch + short diagonal strokes
       function blush(x, y, rx, ry, col, k) {
         flat(() => ell(x, y, rx, ry), rgb(col, 0.5 * k));
@@ -1067,6 +1090,10 @@
           stroke([[a.ex, a.ey], [wx, wy]], 2 * a.r1 + 2 * LW, edgeOf(a.sleeve));
           stroke([[a.sx, a.sy], [a.ex, a.ey]], 2 * a.r0, a.sleeve);
           stroke([[a.ex, a.ey], [wx, wy]], 2 * a.r1, a.sleeve);
+          stroke([[a.sx - 0.7, a.sy - 0.5], [a.ex - 0.8, a.ey - 0.6]], a.r0 * 0.7, "rgba(214,206,255,0.2)");
+          stroke([[a.ex, a.ey + a.r1 * 0.55], [wx, wy + a.r1 * 0.55]], a.r1 * 0.8, "rgba(10,6,28,0.3)");
+          for (const [off, len] of [[-1.7, 1], [0.6, 0.8]]) // folds gathered in the crook of the elbow
+            curve(a.ex - a.r0 * len, a.ey + off, a.ex, a.ey + off + 1.4, a.ex + a.r0 * len, a.ey + off - 0.5, 0.9, "rgba(10,6,28,0.45)");
           stroke([[wx - ux * 1.1, wy - uy * 1.1], [wx, wy]], 2 * a.r1 + 0.5 + 2 * LW, edgeOf(a.cuff));
           stroke([[wx - ux * 1.1, wy - uy * 1.1], [wx, wy]], 2 * a.r1 + 0.5, a.cuff);
         }
@@ -1092,7 +1119,10 @@
         const F = FRISK;
         const cx = pose.coreBodyX;
         const by = pose.coreBodyY;
-        inked(() => g.roundRect(cx - 10.5, by + 20, 21, 7, 2.5), F.shorts);
+        const shorts = () => g.roundRect(cx - 10.5, by + 20, 21, 7, 2.5);
+        inked(shorts, F.shorts);
+        drape(shorts, cx - 10.5, cx + 10.5, by + 20, by + 27);
+        for (const s of [-1, 1]) crease(cx + s * 1.5, by + 24, cx + s * 5, by + 24.6, cx + s * 9, by + 26.4, 1);
       }
 
       // Cross-legged on the snow, like him: thighs run out to knees resting on the ground, shins cross
@@ -1264,8 +1294,14 @@
         const body = () => {
           g.moveTo(cx - 6.2, by + 1.5);
           g.bezierCurveTo(cx - 10.6, by + 1.6, cx - 12.8, by + 3.4, cx - 12.6, by + 8);
-          g.lineTo(cx - 12.2, by + 23.5);
-          g.quadraticCurveTo(cx, by + 24.6, cx + 12.2, by + 23.5);
+          // soft sides and an uneven hem where the knit slumps over her lap
+          g.quadraticCurveTo(cx - 11.4, by + 16, cx - 13, by + 21);
+          g.quadraticCurveTo(cx - 13.2, by + 24.4, cx - 9, by + 23.6);
+          g.quadraticCurveTo(cx - 6, by + 25.8, cx - 2.5, by + 24.2);
+          g.quadraticCurveTo(cx + 1, by + 23, cx + 4, by + 24.8);
+          g.quadraticCurveTo(cx + 8, by + 25.6, cx + 9.5, by + 23.4);
+          g.quadraticCurveTo(cx + 13.4, by + 23.6, cx + 12.8, by + 20.5);
+          g.quadraticCurveTo(cx + 11.4, by + 15, cx + 12.6, by + 8);
           g.lineTo(cx + 12.6, by + 8);
           g.bezierCurveTo(cx + 12.8, by + 3.4, cx + 10.6, by + 1.6, cx + 6.2, by + 1.5);
           g.closePath();
@@ -1276,9 +1312,18 @@
           g.beginPath();
           body();
           g.clip();
-          flat(() => g.rect(cx + 8, by, 6, 26), F.sweaterSh);
-          for (const sy of [7.4, 10.8]) flat(() => g.rect(cx - 13, by + sy, 26, 2.2), F.stripe);
-          stroke([[cx - 13, by + 21.8], [cx + 13, by + 21.8]], 0.4, INK);
+          flat(() => g.rect(cx + 8, by, 6, 28), F.sweaterSh);
+          // the stripes sag with the folds of the knit
+          for (const sy of [7.4, 11]) curve(cx - 14, by + sy + 0.4, cx, by + sy + 2.8, cx + 14, by + sy, 2.1, rgb(F.stripe, 0.92));
+          drape(body, cx - 13, cx + 13, by + 1, by + 26);
+          flat(() => ell(cx, by + 4.6, 8, 2.6), "rgba(10,6,28,0.3)"); // shade under chin and collar
+          // armpit pulls, a slouch across the middle, ribbed band bunching at the hem
+          for (const s of [-1, 1]) {
+            crease(cx + s * 10.5, by + 8, cx + s * 7, by + 11.5, cx + s * 6, by + 15.5, 1.1);
+            crease(cx + s * 11.5, by + 17.5, cx + s * 7.5, by + 18, cx + s * 3, by + 21, 1.2);
+          }
+          crease(cx - 7, by + 16, cx - 1, by + 18.6, cx + 5, by + 16.8, 1.1, 0.8);
+          for (let x = -10; x <= 10; x += 2.6) stroke([[cx + x, by + 22.3 + Math.sin(x * 0.9)], [cx + x + 0.3, by + 25]], 0.7, "rgba(10,6,28,0.34)");
           g.restore();
         });
 
@@ -1318,7 +1363,7 @@
         scarf: [70, 112, 238], scarfSh: [44, 78, 196], scarfHi: [134, 168, 255],
         jacket: [42, 38, 54], blue: [40, 80, 190], shirt: [232, 54, 62], trim: [252, 204, 74],
         sleeveBlue: [56, 104, 222], sleeveBlack: [74, 66, 92],
-        shorts: [52, 50, 68], shin: [66, 62, 84], shoe: [56, 48, 66], shoeRed: [232, 56, 66],
+        shorts: [64, 58, 88], shin: [66, 62, 84], shoe: [56, 48, 66], shoeRed: [232, 56, 66],
         hand: [58, 50, 70], star: [110, 214, 255], starHi: [250, 252, 255],
       };
       const ERR_ARM = { len: 34, r0: 3.0, r1: 2.4, cuff: ERR.trim, hand: ERR.hand };
@@ -1328,12 +1373,21 @@
         const bx = pose.errBodyX;
         const by = pose.errBodyY;
         // one solid lap (no gap between the hem and the folded legs)
-        inked(() => {
+        const lap = () => {
           ell(bx - 14, by + 37, 13, 6.5);
           ell(bx + 14, by + 37, 13, 6.5);
           poly([[bx - 15, by + 27], [bx + 15, by + 27], [bx + 26, by + 35], [bx + 20, by + 42], [bx - 20, by + 42], [bx - 26, by + 35]]);
-        }, E.shorts);
-        stroke([[bx - 1, by + 32], [bx - 1, by + 39]], 0.4, INK);
+        };
+        inked(lap, E.shorts);
+        drape(lap, bx - 27, bx + 27, by + 27, by + 44);
+        // creases fanning from the seat to the knees, and the sheen on top of each knee
+        for (const s of [-1, 1]) {
+          flat(() => ell(bx + s * 17, by + 34.5, 6.5, 1.8, s * 0.18), "rgba(214,206,255,0.2)");
+          crease(bx + s * 2, by + 34, bx + s * 9, by + 36.5, bx + s * 21, by + 38.5, 1.3);
+          crease(bx + s * 3, by + 38, bx + s * 8, by + 41, bx + s * 15, by + 40.5, 1.1, 0.8);
+          crease(bx + s * 8, by + 31, bx + s * 14, by + 32.5, bx + s * 18, by + 31.5, 1, 0.7);
+        }
+        curve(bx - 0.6, by + 33, bx - 2, by + 36, bx - 0.4, by + 40, 1, "rgba(10,6,28,0.55)");
         limb([[bx - 24, by + 40], [bx - 2, by + 45]], 3.8, E.shin);
         limb([[bx + 24, by + 40], [bx + 2, by + 45]], 3.8, E.shin);
         inked(() => ell(bx - 1, by + 46, 5.2, 2.6), E.shoe);
@@ -1388,22 +1442,44 @@
         for (const f of [-2, 0, 2]) stroke([[bx + 23 + sw + f, by + 45.6], [bx + 23 + sw + f * 1.15, by + 47.4]], 0.7, E.scarfSh);
 
         // jacket: blue left panel, red shirt, black right side with wavy yellow trim
-        const jacket = [[bx - 12, by + 2], [bx + 12, by + 2], [bx + 14.5, by + 7], [bx + 15, by + 30], [bx - 15, by + 30], [bx - 14.5, by + 7]];
-        inked(() => poly(jacket), E.jacket);
-        flat(() => poly([[bx - 12, by + 2], [bx - 4, by + 2], [bx - 4.5, by + 30], [bx - 15, by + 30], [bx - 14.5, by + 7]]), E.blue);
-        flat(() => g.rect(bx - 4, by + 3, 9.5, 27), E.shirt);
-        stroke([[bx - 10.5, by + 9], [bx - 11.5, by + 28]], 0.35, [20, 40, 110]);
-        stroke([[bx - 7.5, by + 14], [bx - 7, by + 29]], 0.35, [20, 40, 110]);
-        stroke([[bx - 4.2, by + 3], [bx - 4.6, by + 29.6]], 0.6, E.trim);
-        const wave = [];
-        for (let y = by + 4; y <= by + 29; y += 0.5) wave.push([bx + 6.5 + Math.sin(y * 0.55) * 1.1, y]);
-        stroke(wave, 0.7, E.trim);
+        // open jacket with a loose, uneven hem: each side hangs and folds on its own instead of ending in a ruled line
+        const jacket = () => {
+          g.moveTo(bx - 12, by + 2);
+          g.lineTo(bx + 12, by + 2);
+          g.lineTo(bx + 14.5, by + 7);
+          g.bezierCurveTo(bx + 13.2, by + 17, bx + 16.6, by + 24, bx + 16, by + 31.5);
+          g.quadraticCurveTo(bx + 12, by + 34.5, bx + 9, by + 31.4);
+          g.quadraticCurveTo(bx + 6.5, by + 30, bx + 4.5, by + 32.4);
+          g.lineTo(bx - 3.5, by + 31);
+          g.quadraticCurveTo(bx - 7, by + 34, bx - 10, by + 31.2);
+          g.quadraticCurveTo(bx - 14, by + 30.4, bx - 16.4, by + 32.6);
+          g.bezierCurveTo(bx - 16.6, by + 24, bx - 13, by + 17, bx - 14.5, by + 7);
+          g.closePath();
+        };
+        flat(() => ell(bx, by + 33.4, 17, 2.6), "rgba(8,4,22,0.38)"); // soft shadow the hem drops on the lap
+        flat(jacket, E.jacket);
+        g.save();
         g.beginPath();
-        poly(jacket);
-        g.lineWidth = LW * 1.4;
-        g.strokeStyle = edgeOf(E.jacket);
-        g.stroke();
-
+        jacket();
+        g.clip();
+        flat(() => poly([[bx - 18, by + 2], [bx - 4, by + 2], [bx - 4.8, by + 36], [bx - 18, by + 36]]), E.blue);
+        flat(() => poly([[bx - 4, by + 3], [bx + 5.5, by + 3], [bx + 4.6, by + 20], [bx + 6, by + 36], [bx - 4.6, by + 36], [bx - 3.2, by + 18]]), E.shirt);
+        g.restore();
+        drape(jacket, bx - 16, bx + 16, by + 2, by + 34);
+        // the open front edges cast a shadow on the shirt
+        curve(bx - 3.6, by + 4, bx - 2.4, by + 18, bx - 4.2, by + 31, 1.6, "rgba(10,6,28,0.45)");
+        curve(bx + 5, by + 4, bx + 3.6, by + 19, bx + 5.4, by + 32, 1.3, "rgba(10,6,28,0.45)");
+        curve(bx - 4.4, by + 3, bx - 3.4, by + 18, bx - 5, by + 31, 0.6, rgb(E.trim));
+        const wave = [];
+        for (let y = by + 4; y <= by + 31; y += 0.5) wave.push([bx + 6.8 + Math.sin(y * 0.55) * 1.1, y]);
+        stroke(wave, 0.7, E.trim);
+        for (const s of [-1, 1]) {
+          crease(bx + s * 13, by + 10, bx + s * 9, by + 14, bx + s * 7.5, by + 19, 1.2);
+          crease(bx + s * 14.5, by + 22, bx + s * 10, by + 22.5, bx + s * 6.5, by + 27, 1.4);
+          crease(bx + s * 13, by + 28, bx + s * 10.5, by + 27.5, bx + s * 9, by + 31, 1);
+          curve(bx + s * 14.5, by + 7, bx + s * 13.4, by + 20, bx + s * 16.2, by + 31.8, LW, edgeOf(E.jacket));
+        }
+        crease(bx - 3, by + 25, bx + 0.5, by + 27.5, bx + 4, by + 25.5, 1, 0.7); // shirt bunching as he sits
 
         // skull
         inked(() => {
@@ -2334,24 +2410,28 @@
         blob("#f1d0b0", 13 + wave * 3, 7 - Math.abs(wave) * 2, 1.8, 1.8);
         sg.restore();
         // reindeer
-        // Two bones per leg. The hoof sweeps back while down and lifts as it swings forward; the joint is solved
-        // from hip and hoof, bulging forward on a foreleg and backward on a hind leg.
-        const leg = (hx, hy, phase, front, colour) => {
-          const a = phase * Math.PI * 2;
-          const fx = hx + Math.cos(a) * 4.6 + (front ? 0.8 : -0.8);
-          const fy = hy + 9 - Math.max(0, -Math.sin(a)) * 4;
-          const d = Math.min(10.7, Math.hypot(fx - hx, fy - hy));
-          const bend = Math.sqrt(Math.max(0, 5.4 * 5.4 - (d / 2) ** 2)) * (front ? 1 : -1);
-          const jx = (hx + fx) / 2 + ((fy - hy) / d) * bend, jy = (hy + fy) / 2 - ((fx - hx) / d) * bend;
-          line(colour, 2.3, [[hx, hy], [jx, jy]]);
-          line(colour, 1.7, [[jx, jy], [fx, fy]]);
-          blob("#4a3022", fx, fy, 1.2, 1); // hoof
+        // A galloping leg drawn through four poses, each [knee, ankle, hoof] from the shoulder or hip (x forward).
+        // Forelegs: reach straight ahead, strike, push back, fold under with the hoof trailing.
+        // Hind legs: swing under the belly, drive, fly out straight behind, gather with the hock pointing back.
+        const FORE = [[[3, 2.8], [6.4, 5], [9.6, 6.6]], [[1.2, 3.8], [1.8, 7.2], [2, 10.2]], [[-0.6, 3.8], [-2.8, 6.8], [-5.2, 8.6]], [[2.4, 3.6], [1, 6.4], [-2, 5.6]]];
+        const HIND = [[[3.8, 3], [2.6, 6.6], [6.4, 8.4]], [[1.4, 4], [-2, 6.6], [-0.6, 10]], [[-2.4, 3], [-6.2, 4.6], [-9.8, 6]], [[2.2, 3.8], [-1.8, 5], [0.4, 7.6]]];
+        const leg = (hx, hy, poses, phase, colour) => {
+          const u = (((phase % 1) + 1) % 1) * 4, i = Math.floor(u), f = u - i;
+          const pts = [0, 1, 2].map((j) => {
+            const a = poses[i][j], b = poses[(i + 1) % 4][j];
+            return [hx + a[0] + (b[0] - a[0]) * f, hy + a[1] + (b[1] - a[1]) * f];
+          });
+          line(colour, 2.8, [[hx, hy], pts[0]]);
+          line(colour, 1.9, [pts[0], pts[1]]);
+          line(colour, 1.6, [pts[1], pts[2]]);
+          blob("#4a3022", pts[2][0], pts[2][1], 1.2, 1);
         };
         deer.forEach(({ x, y, cycle }, i) => {
-          leg(x - 3.5, y + 2, cycle + 0.18, false, "#6e4830"); // far pair first, darker, a little out of step
-          leg(x + 7, y + 1.5, cycle + 0.68, true, "#6e4830");
-          leg(x - 6, y + 2, cycle, false, "#a8744a");
-          leg(x + 4.5, y + 2, cycle + 0.5, true, "#a8744a");
+          // forelegs reach while the hind legs are stretched out behind (the leap), then all gather underneath
+          leg(x - 4, y + 1.5, HIND, cycle - 0.1, "#6e4830");
+          leg(x + 6.5, y + 1, FORE, cycle - 0.6, "#6e4830");
+          leg(x - 5.5, y + 1.5, HIND, cycle, "#a8744a");
+          leg(x + 5, y + 1.5, FORE, cycle - 0.5, "#a8744a");
           blob("#a8744a", x, y, 8, 4);
           blob("#e8d8c0", x - 8, y - 1.5, 2, 1.6); // tail
           line("#a8744a", 3.2, [[x + 5, y - 1], [x + 10, y - 7]]);
@@ -2425,14 +2505,14 @@
 
       // one personality each: what they like doing (weights), how fast, how big, where they hang about
       const PENGUINS = [
-        { home: 0.02, size: 1.0, speed: 2.5, gait: 2.5, scarf: [200, 56, 66], likes: { walk: 5, stand: 2, look: 1 } }, // the slow old waddler
-        { home: 0.09, size: 0.6, speed: 6, gait: 7, likes: { walk: 4, hop: 3, flap: 2 } }, // the excited baby
-        { home: 0.17, size: 0.95, speed: 0, gait: 0, scarf: [70, 110, 220], likes: { sleep: 6, stand: 1 } }, // the sleepy one
-        { home: 0.31, size: 0.85, speed: 11, gait: 8, likes: { walk: 4, slide: 4, stand: 2 } }, // the daredevil who belly-slides
-        { home: 0.7, size: 0.9, speed: 4, gait: 3, scarf: [240, 200, 70], likes: { look: 5, stand: 2, walk: 2 } }, // the nosy one
-        { home: 0.79, size: 0.8, speed: 5, gait: 4, likes: { flap: 5, hop: 3, walk: 1 } }, // the dancer
-        { home: 0.87, size: 1.05, speed: 3.5, gait: 3.5, scarf: [70, 170, 100], likes: { walk: 3, stand: 3, flap: 1 } },
-        { home: 0.95, size: 0.7, speed: 8, gait: 6, likes: { hop: 4, walk: 3, slide: 1 } },
+        { home: 0.14, size: 1.0, speed: 2.5, gait: 2.5, scarf: [200, 56, 66], likes: { walk: 5, stand: 2, look: 1 } }, // the slow old waddler
+        { home: 0.19, size: 0.6, speed: 6, gait: 7, likes: { walk: 4, hop: 3, flap: 2 } }, // the excited baby
+        { home: 0.28, size: 0.95, speed: 0, gait: 0, scarf: [70, 110, 220], likes: { sleep: 6, stand: 1 } }, // the sleepy one
+        { home: 0.33, size: 0.85, speed: 11, gait: 8, likes: { walk: 4, slide: 4, stand: 2 } }, // the daredevil who belly-slides
+        { home: 0.68, size: 0.9, speed: 4, gait: 3, scarf: [240, 200, 70], likes: { look: 5, stand: 2, walk: 2 } }, // the nosy one
+        { home: 0.74, size: 0.8, speed: 5, gait: 4, likes: { flap: 5, hop: 3, walk: 1 } }, // the dancer
+        { home: 0.8, size: 1.05, speed: 3.5, gait: 3.5, scarf: [70, 170, 100], likes: { walk: 3, stand: 3, flap: 1 } },
+        { home: 0.85, size: 0.7, speed: 8, gait: 6, likes: { hop: 4, walk: 3, slide: 1 } },
       ].map((p) => ({ ...p, x: null, dir: Math.random() < 0.5 ? -1 : 1, act: "stand", left: Math.random() * 2, clock: Math.random() * 10 }));
 
       function nextAct(p) {
@@ -2441,8 +2521,8 @@
         p.act = acts.find(([, w]) => (roll -= w) < 0)[0];
         p.left = p.act === "sleep" ? 6 + Math.random() * 8 : p.act === "slide" ? 1.2 + Math.random() : 1.5 + Math.random() * 3.5;
         // wander about home: the further they stray, the likelier they head back
-        const stray = p.x / COLS - p.home;
-        p.dir = Math.random() < 0.5 + stray * 3 ? -1 : 1;
+        const stray = p.x / COLS - p.home; // positive: right of home
+        p.dir = Math.random() < 0.5 + stray * 6 ? -1 : 1;
       }
 
       let penguinT = 0;
@@ -2451,6 +2531,7 @@
         const dt = Math.min(0.1, Math.max(0, t - penguinT));
         penguinT = t;
         for (const p of PENGUINS) {
+          const [lo, hi] = p.home < 0.5 ? [0.13 * COLS, 0.35 * COLS] : [0.65 * COLS, 0.87 * COLS - 8];
           if (p.x === null || p.cols !== COLS) {
             p.x = p.home * (COLS - 12);
             p.cols = COLS;
@@ -2461,8 +2542,8 @@
           const moving = p.act === "walk" || p.act === "hop" || p.act === "slide";
           if (moving) {
             p.x += p.dir * (p.act === "slide" ? p.speed * 1.8 * Math.min(1, p.left) : p.speed) * dt;
-            if (p.x < 0 || p.x > COLS - 12) {
-              p.x = Math.max(0, Math.min(COLS - 12, p.x));
+            if (p.x < lo || p.x > hi) {
+              p.x = Math.max(lo, Math.min(hi, p.x));
               p.dir = -p.dir;
             }
           }
@@ -2495,7 +2576,7 @@
           const asleep = p.act === "sleep";
 
           const rows = [...pose, ...feet];
-          const big = p.size * 1.25;
+          const big = p.size;
           const w = Math.round(11 * big), h = Math.round(rows.length * big);
           const x0 = Math.round(p.x);
           const col = Math.max(0, Math.min(COLS - 1, x0 + (w >> 1)));
@@ -2503,11 +2584,12 @@
           const put = (rx, ry, ink, m) => {
             if (rx < 0 || rx >= COLS || ry < 0 || ry >= ROWS) return;
             const cell = ry * COLS + rx;
-            cellR[cell] = clampByte(ink[0] * m);
-            cellG[cell] = clampByte(ink[1] * m);
-            cellB[cell] = clampByte(ink[2] * m);
+            // a third of the way to the colour of the far snow, so they belong to the distance
+            cellR[cell] = clampByte((ink[0] * 0.66 + 30 * 0.34) * m);
+            cellG[cell] = clampByte((ink[1] * 0.66 + 48 * 0.34) * m);
+            cellB[cell] = clampByte((ink[2] * 0.66 + 84 * 0.34) * m);
             cellGid[cell] = 0;
-            cellZ[cell] = -4; // among the far pines; props and the tree still pass in front
+            cellZ[cell] = -7.5; // on the far ridge, behind everything that stands on the snow
             cellMode[cell] = 1;
           };
           for (let oy = 0; oy < h; oy++) {
@@ -2591,6 +2673,7 @@
         }
 
         stampSanta(t);
+        stampPenguins(t); // before the pines, so trunks and branches pass in front of them
 
         // 3) Flanking pine forest (frustum-culled, swaying in breeze) + lamp posts
         {
@@ -2663,8 +2746,6 @@
           }
           renderBgSlice(bgForest.lampStart, bgForest.count);
         }
-
-        stampPenguins(t); // after the far pines, before the tree and props
 
         // 4) Hero tree (stationary, alive with gentle breeze + garland wave + twinkling lights)
         const heroSway =
