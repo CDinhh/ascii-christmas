@@ -62,7 +62,10 @@
   </style>
 </head>
 <body>
-  <audio id="bgm" src="music/bgm.m4a" autoplay loop preload="auto"></audio>
+  <audio id="bgm" autoplay loop preload="auto">
+    <source src="music/bgm.webm" type="audio/webm; codecs=opus">
+    <source src="music/bgm.m4a" type="audio/mp4">
+  </audio>
   <div class="viewport">
     <canvas id="scene" aria-hidden="true"></canvas>
     <canvas id="overlay" aria-label="Full ASCII Christmas tree winter scene with CORE!Frisk and Error!Sans sitting together under the tree"></canvas>
@@ -2437,7 +2440,8 @@
       bgm.volume = 0.8;
       const play = () => bgm.paused && bgm.play().catch(() => {});
       play();
-      for (const ev of ["pointerdown", "keydown", "touchend"]) window.addEventListener(ev, play, { capture: true });
+      for (const ev of ["pointerdown", "mousedown", "click", "keydown", "touchstart", "touchend"]) window.addEventListener(ev, play, { capture: true });
+      document.addEventListener("visibilitychange", play);
     })();
   </script>
 </body>
