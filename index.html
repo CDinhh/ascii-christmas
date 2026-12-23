@@ -507,7 +507,7 @@
           }
         };
         // Wrapped present: ribbon, lid line and dark edges are coloured into the surface itself, and the faces
-        // are sampled on a fine grid, so they stay crisp. kind 3 = drawn with low glyph contrast.
+        // are sampled on a fine grid, so shapes stay readable. Each point varies in brightness like the tree's needles.
         const gift = (x, y, z, sx, sy, sz, yaw, c, rib, time) => {
           const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
           const size = [sx, sy, sz];
@@ -524,10 +524,10 @@
                 const edge = size[a] / 2 - Math.abs(u) < EDGE || size[b] / 2 - Math.abs(v) < EDGE;
                 const ribbon = (axis !== 0 && Math.abs(q[0]) < sx * 0.11) || (axis !== 2 && Math.abs(q[2]) < sz * 0.11);
                 const lidShadow = axis !== 1 && Math.abs(q[1] - sy * 0.24) < 0.012;
-                const m = light * (ribbon ? 1 : edge || lidShadow ? 0.45 : 1);
+                const m = light * (ribbon ? 1 : edge || lidShadow ? 0.55 : 1) * rng.uniform(0.72, 1.18);
                 const col = ribbon ? rib : c;
                 push(q[0] * cyaw + q[2] * syaw + x, y + sy / 2 + q[1], -q[0] * syaw + q[2] * cyaw + z,
-                  Math.min(255, col[0] * m), Math.min(255, col[1] * m), Math.min(255, col[2] * m), time, 3, 0);
+                  Math.min(255, col[0] * m), Math.min(255, col[1] * m), Math.min(255, col[2] * m), time, 0, 0);
               }
             }
           }
@@ -1439,8 +1439,7 @@
             pts.push([lerp(tip.x, sx, k) + Math.sin(k * TAU + pose.s * 3) * 1.4 * (1 - k), lerp(tip.y, sy + 9, k)]);
           }
           if (pts.length > 1) {
-            stroke(pts, 2.6, rgb(ERR.star, pose.stringAlpha));
-            stroke(pts, 1.1, rgb(ERR.starHi, pose.stringAlpha));
+            stroke(pts, 1.3, rgb(ERR.star, pose.stringAlpha));
           }
         }
         if (pose.star > 0.72) {
@@ -2268,7 +2267,7 @@
               cellR[cell] = r | 0;
               cellG[cell] = g | 0;
               cellB[cell] = b | 0;
-              cellMode[cell] = kd === 3 ? 3 : 1;
+              cellMode[cell] = 1;
             }
           }
         }
@@ -2427,18 +2426,17 @@
             const cb = cellB[cell];
             const gBase = cellGid[cell] * CH * CW;
 
-            if (mode === 1 || mode === 3) {
+            if (mode === 1) {
               // glyph depends only on the cell and its own clock, never on which point landed there
               let h = Math.imul(rx, 374761393) + Math.imul(ry, 668265263);
               h = Math.imul(h ^ (h >>> 13), 1274126177);
               h = (h ^ (h >>> 16)) >>> 0;
               const roll = (h % 997) + Math.floor(t * (1.2 + ((h >>> 10) & 3) * 0.5) + ((h >>> 20) & 255) / 256);
-              // bright skin/highlights and presents draw from the denser glyphs so they stay readable
-              const dense = mode === 3 || (cr * 3 + cg * 4 + cb) >> 3 > 150;
+              // bright skin/highlights draw from the denser glyphs so faces stay light
+              const dense = (cr * 3 + cg * 4 + cb) >> 3 > 150;
               const gBase = (dense ? DENSE_GLYPHS[roll % 6] : roll % 10) * CH * CW;
               const fg32 = packRGB(cr, cg, cb);
-              const bgk = mode === 3 ? 176 : 78;
-              const bg32 = packRGB((cr * bgk) >> 8, (cg * bgk) >> 8, (cb * bgk) >> 8);
+              const bg32 = packRGB((cr * 78) >> 8, (cg * 78) >> 8, (cb * 78) >> 8);
               for (let dy = 0; dy < CH; dy++) {
                 let off32 = (yStart + dy) * W + xStart;
                 const gmRow = gBase + dy * CW;
