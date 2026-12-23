@@ -230,12 +230,14 @@
       let ROWS = 200; // 200 rows on desktop/laptop, 150 on compact phones
       let H_ACTUAL = ROWS * CH;
       let viewX = 0, viewY = 0, viewW = 0, viewH = 0; // CSS box of the scene canvas
-      let SPREAD = 1, LAMP_SPREAD = 1; // portrait pulls side pines / lamps inward
+      let PORTRAIT = false; // upright screens frame just the tree, the pair and the fire; the props at the sides stay out of shot
 
       const TREE_H = 2.5;
       const TREE_R = 1.15;
       const BASE_Y = -1.2;
-      const FIRE_X = -1.02, FIRE_Z = 1.22; // campfire at the pair's front left, by Frisk, clear of both
+      const FIRE_HOME = [-1.02, 1.22]; // campfire at the pair's front left, by Frisk, clear of both
+      const FIRE_PORTRAIT = [-0.12, 2.5]; // upright: on the open snow in front of them
+      let [FIRE_X, FIRE_Z] = FIRE_HOME;
       const TIERS = 5;
       const TREE_ANGLE = 0.04; // Fixed calm front-facing angle matching the seated pair
       const COS_TREE = Math.cos(TREE_ANGLE);
@@ -621,12 +623,13 @@
             t0[i] = T + k * dur + rng.rand() * 0.25;
           }
         };
+        let propsFrom = 0, fireFrom = 0, fireTo = 0; // point ranges, so the framing can leave props out or move the fire
         const SNOW = [228, 236, 252];
         const WOOD = [128, 84, 52];
         const WOOD_DK = [92, 58, 36];
         {
           // Snowman (front left): three snowballs, coal eyes and buttons, carrot nose, red scarf, twig arms
-          const g0 = t0.length;
+          const g0 = propsFrom = t0.length;
           const [x, z] = at(174, 1.58);
           const T = 4.4;
           ball(x, BASE_Y + 0.25, z, 0.27, 5200, SNOW, T);
@@ -700,7 +703,7 @@
         }
         {
           // Campfire base: a ring of stones and three crossed logs with charred ends
-          const g0 = t0.length;
+          const g0 = fireFrom = t0.length;
           for (let i = 0; i < 11; i++) {
             const a = (i / 11) * Math.PI * 2;
             ball(FIRE_X + Math.cos(a) * 0.36, BASE_Y + 0.04, FIRE_Z + Math.sin(a) * 0.3, 0.075, 260, [118, 116, 128], 0);
@@ -713,6 +716,7 @@
             }
           }
           growIn(g0, 3.9, 0.15, 0.4);
+          fireTo = t0.length;
         }
         {
           // A pile of presents (back right) and one by the signpost (back left)
@@ -742,7 +746,7 @@
         }
 
         return {
-          count,
+          count, propsFrom, fireFrom, fireTo,
           pos: posArr,
           col: new Uint8Array(col),
           t0: new Float32Array(t0),
@@ -2188,14 +2192,15 @@
           glowSources.push({ x: HALF_W + FIRE_X * fk, y: HALF_H - fty * fk, radius: 90 * scaleR, r: 255, g: 150, b: 60, intensity: 0.16, kind: "fire" });
         }
         for (const [lx0, lz] of LAMPS) {
-          const lx = lx0 * LAMP_SPREAD;
+          const lx = lx0;
           const ly = BASE_Y + 1.36;
           const ty = ly * COS_TILT - lz * SIN_TILT;
           const tz = ly * SIN_TILT + lz * COS_TILT;
           const k = FOCAL / (CAM_DIST - tz);
           const sx = HALF_W + lx * k;
           const sy = HALF_H - ty * k;
-          if (sx > -140 * scaleR && sx < W + 140 * scaleR) {
+          const rim = PORTRAIT ? 0 : 140 * scaleR; // upright: a lamp out of shot leaves no stray glow
+          if (sx > -rim && sx < W + rim) {
             glowSources.push({
               x: sx,
               y: sy,
@@ -2259,9 +2264,8 @@
         sceneCanvas.style.height = viewH + "px";
         H_ACTUAL = ROWS * CH;
         const scaleR = H_ACTUAL / 805;
-        // Portrait: side pines and lamps move toward the centre so they stay in frame behind the pair
-        SPREAD = aspect < 0.85 ? 0.5 : 1;
-        LAMP_SPREAD = aspect < 0.85 ? 0.74 : 1;
+        PORTRAIT = aspect < 0.85;
+        [FIRE_X, FIRE_Z] = PORTRAIT ? FIRE_PORTRAIT : FIRE_HOME;
 
         COLS = nextCols;
         W = COLS * CW;
@@ -2270,8 +2274,8 @@
 
         const baseFocal = (2250.0 * H_ACTUAL) / 900;
         const fitScale = Math.max(0.54, Math.min(1.0, W / (840 * scaleR)));
-        FOCAL = baseFocal * fitScale;
-        HALF_H = aspect < 0.85 ? H_ACTUAL * 0.56 : H_ACTUAL * 0.5;
+        FOCAL = baseFocal * (PORTRAIT ? Math.min(0.74, fitScale * 1.3) : fitScale); // upright: step closer to the two of them
+        HALF_H = PORTRAIT ? H_ACTUAL * (W < 600 ? 0.52 : 0.49) : H_ACTUAL * 0.5;
 
         sceneCanvas.width = W;
         sceneCanvas.height = H_ACTUAL;
@@ -2312,11 +2316,10 @@
         const anchorCellY = Math.min(ROWS - 12, Math.floor((HALF_H - ty * k) / CH));
 
         // Crisp 1:1 ASCII mapping on desktop/laptop (ZERO resampling blur!)
-        // Scales down gracefully only on narrow portrait phones.
-        const isPortrait = COLS < 165;
+        // Scales down gracefully only on upright screens.
         const aspectComp = 1.18;
-        const cellScale = isPortrait
-          ? Math.min(0.68, (COLS * 0.88) / (CHAR_W * aspectComp))
+        const cellScale = PORTRAIT
+          ? Math.min(0.8, (COLS * 1.15) / (CHAR_W * aspectComp))
           : 1.0;
 
         const outW = Math.round(CHAR_W * cellScale * aspectComp);
@@ -2794,8 +2797,6 @@
               const z0 = bPos[pIdx + 2];
 
               const ti = bTreeIdx[i];
-              if (ti >= 0) x0 += BG_TREES[ti][0] * (SPREAD - 1);
-              else x0 += (x0 < 0 ? -1.98 : 1.98) * (LAMP_SPREAD - 1);
               if (ti >= 0) {
                 const h = bRelH[i];
                 const dx = treeSway[ti] * h * h;
@@ -2832,7 +2833,7 @@
           for (let ti = 0; ti < ranges.length; ti++) {
             const tr = ranges[ti];
             const kEst = FOCAL / (CAM_DIST - tr.oz * COS_TILT);
-            const sxEst = HALF_W + tr.ox * SPREAD * kEst;
+            const sxEst = HALF_W + tr.ox * kEst;
             const halfW = 1.25 * kEst;
             if (sxEst + halfW < 0 || sxEst - halfW > W) continue;
             renderBgSlice(tr.start, tr.end);
@@ -2857,7 +2858,12 @@
             const pIdx = i * 3;
             let x0 = pos[pIdx];
             const y0 = pos[pIdx + 1];
-            const z0 = pos[pIdx + 2];
+            let z0 = pos[pIdx + 2];
+            if (PORTRAIT && i >= hero.propsFrom) {
+              if (i < hero.fireFrom || i >= hero.fireTo) continue;
+              x0 += FIRE_X - FIRE_HOME[0];
+              z0 += FIRE_Z - FIRE_HOME[1];
+            }
 
             const h = rh[i];
             if (h > 0) x0 += heroSway * h * h;
@@ -3246,7 +3252,7 @@
       }
 
       // around Error, clear of his face, his speech bubble and the star: [x from his middle, y]
-      const ERROR_SPOTS = [[33, 27], [-23, 6], [30, 43], [42, 10], [38, 57], [48, 35], [-19, -4], [31, 70]];
+      const ERROR_SPOTS = [[33, 27], [-23, 6], [30, 43], [42, 10], [38, 57], [46, -5], [-19, -4], [31, 70]];
 
       function renderOverlay(t, dt, pose) {
         const santa = santaProgress(t);
@@ -3276,7 +3282,7 @@
               const shake = (rnd(Math.floor(t * 14) + i * 5.3) - 0.5) * 5 * strong;
               const [x, sy] = toScreen(pose.errBodyX + dx + (rnd(seed) - 0.5) * 5 + shake, y + (rnd(seed + 1) - 0.5) * 6);
               octx.save();
-              octx.translate(x, sy);
+              octx.translate(Math.min(x, vw - charBox.pxPerRow * 7), sy); // stays whole on narrow screens
               octx.rotate((rnd(seed + 2) - 0.5) * 0.35);
               octx.font = `700 ${Math.max(9, charBox.pxPerRow * (2.7 + rnd(seed + 3) * 1.6))}px ui-monospace, monospace`;
               octx.globalAlpha = charAlpha * alpha;
