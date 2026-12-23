@@ -3246,7 +3246,7 @@
       }
 
       // around Error, clear of his face, his speech bubble and the star: [x from his middle, y]
-      const ERROR_SPOTS = [[-23, 6], [48, 35], [-19, -4], [33, 27], [30, 43], [38, 57], [31, 70], [42, 10]];
+      const ERROR_SPOTS = [[33, 27], [-23, 6], [30, 43], [42, 10], [38, 57], [48, 35], [-19, -4], [31, 70]];
 
       function renderOverlay(t, dt, pose) {
         const santa = santaProgress(t);
@@ -3261,21 +3261,19 @@
           // Buffer pixel -> screen point (for FX that must sit on a body part)
           const toScreen = (bx, by) => [charBox.x + (bx / CHAR_W) * charBox.w, charBox.y + (by / CHAR_H) * charBox.h];
 
-          // "ERROR" words blink in and out around him; when he glitches they all light up and jitter
-          {
+          // "ERROR" words burst out only when his feelings make him glitch: the stronger, the more of them
+          if (pose.glitchLevel > 0.3) {
             const rnd = (n) => Math.abs((Math.sin(n * 12.9898) * 43758.5453) % 1);
-            const strong = pose.glitchLevel > 0.3 ? pose.glitchLevel : 0;
+            const strong = pose.glitchLevel;
             octx.save();
             octx.textAlign = "center";
             octx.textBaseline = "middle";
             ERROR_SPOTS.forEach(([dx, y], i) => {
               const beat = t / (1.7 + i * 0.23) + i * 0.37;
-              const turn = Math.floor(beat), seed = turn * 7.13 + i * 31.7; // a new place, size and tilt every time it comes back
-              const age = beat - turn;
-              const calm = age < 0.45 && Math.sin(t * 37 + i * 9) > -0.75 ? 0.6 * Math.min(1, age / 0.05, (0.45 - age) / 0.08) : 0;
-              const alpha = Math.max(calm, strong * 0.95);
+              const seed = Math.floor(beat) * 7.13 + i * 31.7; // a new place, size and tilt every time it comes back
+              const alpha = Math.min(1, strong * 8 - i) * smoothstep(0.3, 0.45, strong) * (Math.sin(t * 37 + i * 9) > -0.8 ? 0.95 : 0.3);
               if (alpha < 0.02) return;
-              const shake = strong ? (rnd(Math.floor(t * 14) + i * 5.3) - 0.5) * 5 * strong : 0;
+              const shake = (rnd(Math.floor(t * 14) + i * 5.3) - 0.5) * 5 * strong;
               const [x, sy] = toScreen(pose.errBodyX + dx + (rnd(seed) - 0.5) * 5 + shake, y + (rnd(seed + 1) - 0.5) * 6);
               octx.save();
               octx.translate(x, sy);
