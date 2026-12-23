@@ -2430,11 +2430,11 @@
     })();
 
     // Background music: "Undertale - His Theme (Orchestral Cover)" by Osirois Music (YouTube GKiz8SvAqsY),
-    // with its first 4 s cut from the file. It autoplays and loops for good; where the browser holds back
+    // with its first 4 s and lead-in silence cut and the very quiet intro levelled up. It autoplays and loops for good; where the browser holds back
     // sound until the visitor interacts, it starts on the very first click, tap or key.
     (() => {
       const bgm = document.getElementById("bgm");
-      bgm.volume = 0.6;
+      bgm.volume = 0.8;
       const play = () => bgm.paused && bgm.play().catch(() => {});
       play();
       for (const ev of ["pointerdown", "keydown", "touchend"]) window.addEventListener(ev, play, { capture: true });
