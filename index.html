@@ -1524,7 +1524,6 @@
           notesOn: hum > 0.5,
           errX: errBodyX,
           glitchLevel, clickBoost, loopFade,
-          glitchBoth: Math.max(pulse(11.0, 11.1, 11.6, 12.0), pulse(13.6, 13.7, 14.2, 14.5), clickBoost), // shared moments shake both
           laLa: Math.max(pulse(0.4, 0.7, 3.0, 3.4), pulse(17.6, 17.9, 19.8, 20.2)),
           okOk: Math.max(pulse(11.4, 11.7, 13.2, 13.6), pulse(18.2, 18.5, 20.2, 20.6)),
         };
@@ -1888,7 +1887,7 @@
             if (src[si + 3] < 128) continue;
             let rx = startX + ox;
             // horizontal glitch slice only on Error!Sans' side
-            if (glitchActive && (ox > split || pose.glitchBoth > 0.3) && oy >= sliceRow && oy < sliceRow + 4) rx += sliceShift;
+            if (glitchActive && ox > split && oy >= sliceRow && oy < sliceRow + 4) rx += sliceShift;
             if (rx < 0 || rx >= COLS) continue;
 
             const cell = ry * COLS + rx;
@@ -1899,7 +1898,7 @@
             // (bright skin/highlights draw from the denser glyphs so faces stay light)
             const h = Math.imul(rx * 374761393 + ry * 668265263, 1274126177) >>> 0;
             const roll = (h >>> 8) + Math.floor(t * (1.2 + (h & 3) * 0.5) + (h & 15) * 0.27);
-            cellZ[cell] = 2.6;
+            cellZ[cell] = tz;
             cellGid[cell] = (rr * 3 + gg * 4 + bb) >> 3 > 150 ? DENSE_GLYPHS[roll % 6] : roll % 10;
             if (charFade >= 0.99) {
               cellR[cell] = rr;
@@ -2081,7 +2080,6 @@
           const kind = hero.kind;
           const rh = hero.relH;
           const count = hero.count;
-          const fireLight = smoothstep(4.3, 5.4, t) * (0.85 + 0.09 * Math.sin(t * 11) + 0.06 * Math.sin(t * 17.3 + 1.1));
 
           for (let i = 0; i < count; i++) {
             if (t0[i] > t) continue;
@@ -2114,13 +2112,7 @@
               let b = col[pIdx + 2] * shade;
 
               const kd = kind[i];
-              if (kd === 3) {
-                // campfire light on the snow, flickering
-                const w = h * fireLight;
-                r = Math.min(255, r + 190 * w);
-                g = Math.min(255, g + 92 * w);
-                b = Math.min(255, b + 18 * w);
-              } else if (kd === 1) {
+              if (kd === 1) {
                 const twinkle = 0.48 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.17), 2);
                 r = Math.min(255, r * twinkle);
                 g = Math.min(255, g * twinkle);
@@ -2218,6 +2210,53 @@
           }
         }
 
+
+        // 6c) Campfire light: every lit cell is put back into the world (ground cells onto the snow plane, the
+        // rest from their stored depth) and warmed by its real distance to the fire, so the glow spreads
+        // evenly on all sides over snow, props, presents, the tree and the pair
+        if (fireOn > 0.01) {
+          const flick = fireOn * (0.85 + 0.09 * Math.sin(t * 11) + 0.06 * Math.sin(t * 17.3 + 1.1));
+          const FY = BASE_Y + 0.25;
+          const RANGE = 2.8;
+          for (let ry = 0; ry < ROWS; ry++) {
+            const A = HALF_H - (ry + 0.5) * CH;
+            const den = FOCAL * SIN_TILT - A * COS_TILT;
+            const gz = den > 1e-6 ? (FOCAL * BASE_Y * COS_TILT - A * CAM_DIST + A * BASE_Y * SIN_TILT) / den : -1e9;
+            const gtz = BASE_Y * SIN_TILT + gz * COS_TILT;
+            const gk = FOCAL / (CAM_DIST - gtz);
+            const groundOk = gz > FIRE_Z - RANGE && gz < FIRE_Z + RANGE;
+            for (let rx = 0; rx < COLS; rx++) {
+              const cell = ry * COLS + rx;
+              const mode = cellMode[cell];
+              if (!mode) continue;
+              const sx = (rx + 0.5) * CW - HALF_W;
+              let wx, wy, wz;
+              if (mode === 2) {
+                if (!groundOk) continue;
+                wx = sx / gk;
+                wy = BASE_Y;
+                wz = gz;
+              } else {
+                const tz = cellZ[cell];
+                const k = FOCAL / (CAM_DIST - tz);
+                const ty = A / k;
+                wx = sx / k;
+                wy = ty * COS_TILT + tz * SIN_TILT;
+                wz = -ty * SIN_TILT + tz * COS_TILT;
+              }
+              const d = Math.hypot(wx - FIRE_X, wy - FY, wz - FIRE_Z);
+              if (d >= RANGE) continue;
+              const q = 1 - d / RANGE;
+              const w = q * q * flick;
+              const nr = cellR[cell] + 215 * w;
+              const ng = cellG[cell] + 104 * w;
+              const nb = cellB[cell] + 24 * w;
+              cellR[cell] = nr > 255 ? 255 : nr;
+              cellG[cell] = ng > 255 ? 255 : ng;
+              cellB[cell] = nb > 255 ? 255 : nb;
+            }
+          }
+        }
 
         // 7) Expand ALL cells -> pixels using fast Uint32Array writes
         const rowStride = W * 4;
@@ -2559,8 +2598,7 @@
               "La La ♪",
               "#e8f0ff",
               "rgba(145, 184, 240, 0.72)",
-              pose.laLa * pose.loopFade,
-              pose.glitchBoth > 0.3 ? gShift : 0
+              pose.laLa * pose.loopFade
             );
             if (pose.okOk > 0.01) drawSpeechBubble(
               octx,
