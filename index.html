@@ -1682,7 +1682,7 @@
           const fty = fy * COS_TILT - FIRE_Z * SIN_TILT;
           const ftz = fy * SIN_TILT + FIRE_Z * COS_TILT;
           const fk = FOCAL / (CAM_DIST - ftz);
-          glowSources.push({ x: HALF_W + FIRE_X * fk, y: HALF_H - fty * fk, radius: 120 * scaleR, r: 255, g: 150, b: 60, intensity: 0.42, kind: "fire" });
+          glowSources.push({ x: HALF_W + FIRE_X * fk, y: HALF_H - fty * fk, radius: 90 * scaleR, r: 255, g: 150, b: 60, intensity: 0.16, kind: "fire" });
         }
         for (const [lx0, lz] of LAMPS) {
           const lx = lx0 * LAMP_SPREAD;
@@ -2248,9 +2248,10 @@
               if (d >= RANGE) continue;
               const q = 1 - d / RANGE;
               const w = q * q * flick;
-              const nr = cellR[cell] + 215 * w;
-              const ng = cellG[cell] + 104 * w;
-              const nb = cellB[cell] + 24 * w;
+              // tint by ratio (plus a touch of fill) so dark logs, stones and faces keep their detail
+              const nr = cellR[cell] * (1 + 0.8 * w) + 30 * w;
+              const ng = cellG[cell] * (1 + 0.32 * w) + 12 * w;
+              const nb = cellB[cell] * (1 - 0.12 * w);
               cellR[cell] = nr > 255 ? 255 : nr;
               cellG[cell] = ng > 255 ? 255 : ng;
               cellB[cell] = nb > 255 ? 255 : nb;
