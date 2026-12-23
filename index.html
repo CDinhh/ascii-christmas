@@ -1678,6 +1678,28 @@
       };
       const scarfPat = () => swoosh(320, 140, 0.2, 0.35);
 
+      // a quiet, far-off "ho ho ho": a buzzy low voice shaped into an "o" vowel
+      function hoho() {
+        if (!audioCtx || audioCtx.state !== "running") return;
+        [0, 0.38, 0.76].forEach((delay, i) => {
+          const at = audioCtx.currentTime + delay, dur = i === 2 ? 0.42 : 0.26;
+          const osc = audioCtx.createOscillator(), mouth = audioCtx.createBiquadFilter(), gain = audioCtx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(155 - i * 12, at);
+          osc.frequency.exponentialRampToValueAtTime(105 - i * 8, at + dur);
+          mouth.type = "bandpass";
+          mouth.frequency.value = 480;
+          mouth.Q.value = 3;
+          gain.gain.setValueAtTime(0.001, at);
+          gain.gain.linearRampToValueAtTime(0.16, at + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+          osc.connect(mouth).connect(gain).connect(audioCtx.destination);
+          osc.start(at);
+          osc.stop(at + dur);
+        });
+      }
+      let lastSanta = 2;
+
       let lastS = 0, lastA = 0, lastB = 0;
       function playStorySfx(pose) {
         const crossed = (at) => lastS < at && pose.s >= at;
@@ -2254,6 +2276,105 @@
         }
       }
 
+      // ------------------------------------------------- Santa crossing the sky --
+      const SANTA_FIRST = 9, SANTA_EVERY = 28, SANTA_CROSS = 14; // seconds
+      const santaProgress = (t) => (t < SANTA_FIRST ? 2 : ((t - SANTA_FIRST) % SANTA_EVERY) / SANTA_CROSS); // over 1 = away
+      const santaCanvas = document.createElement("canvas");
+      const sg = santaCanvas.getContext("2d", { willReadFrequently: true });
+
+      // Drawn facing right on a 110×34 sheet: sleigh, sack and Santa behind three galloping reindeer
+      function drawSanta(t) {
+        const blob = (c, x, y, rx, ry, a = 0) => {
+          sg.fillStyle = c;
+          sg.beginPath();
+          sg.ellipse(x, y, rx, ry, a, 0, Math.PI * 2);
+          sg.fill();
+        };
+        const line = (c, w, pts) => {
+          sg.strokeStyle = c;
+          sg.lineWidth = w;
+          sg.beginPath();
+          pts.forEach(([x, y], i) => sg[i ? "lineTo" : "moveTo"](x, y));
+          sg.stroke();
+        };
+        line("#e8c35a", 0.9, [[24, 21], [52, 19], [74, 17], [96, 15]]); // reins
+        // sleigh
+        line("#e8c35a", 1.8, [[2, 30], [28, 30], [33, 27], [32, 24]]);
+        line("#e8c35a", 1.2, [[8, 27], [8, 30]]);
+        line("#e8c35a", 1.2, [[22, 27], [22, 30]]);
+        blob("#8a5a34", 8, 17, 6, 7); // sack
+        blob("#8a5a34", 8, 10, 2.4, 2.4);
+        sg.fillStyle = "#c4303c";
+        sg.beginPath();
+        sg.moveTo(1, 17);
+        sg.quadraticCurveTo(3, 28, 12, 28);
+        sg.lineTo(25, 28);
+        sg.quadraticCurveTo(31, 26, 31, 19);
+        sg.lineTo(26, 21);
+        sg.lineTo(10, 22);
+        sg.closePath();
+        sg.fill();
+        // Santa
+        blob("#d63440", 19, 17, 5, 6);
+        blob("#f1d0b0", 20, 9.5, 2.8, 2.8);
+        blob("#f4f2ee", 21, 12.5, 3.2, 3);
+        line("#d63440", 3.4, [[16, 7], [20, 6], [23, 7]]);
+        line("#d63440", 2.4, [[19, 6], [15, 3]]);
+        blob("#f4f2ee", 14.5, 2.8, 1.6, 1.6);
+        line("#d63440", 2.4, [[21, 16], [25, 19]]);
+        // reindeer
+        for (let i = 0; i < 3; i++) {
+          const x = 46 + i * 24, y = 20 - i * 2 + Math.sin(t * 7 + i * 1.7) * 1.2;
+          const k = Math.sin(t * 9 + i * 1.7);
+          for (const [hip, dir] of [[-5, -1], [-3, -0.4], [4, 0.4], [6, 1]])
+            line("#8c603e", 1.5, [[x + hip, y + 2], [x + hip + dir * (3 + 2.5 * k), y + 6], [x + hip + dir * (5 + 4 * k), y + 8]]);
+          blob("#a8744a", x, y, 8, 4);
+          blob("#e8d8c0", x - 8, y - 1.5, 2, 1.6); // tail
+          line("#a8744a", 3.2, [[x + 5, y - 1], [x + 10, y - 7]]);
+          blob("#a8744a", x + 11.5, y - 8, 3.4, 2.4, 0.35);
+          line("#d9b98c", 1, [[x + 10, y - 10], [x + 7, y - 14], [x + 4, y - 14]]);
+          line("#d9b98c", 1, [[x + 8, y - 12.5], [x + 9.5, y - 15.5]]);
+          line("#d63440", 1.4, [[x + 4, y - 3], [x + 8, y + 1]]); // collar
+          if (i === 2) blob("#ff4050", x + 15, y - 7, 1.5, 1.5); // the red nose leads
+        }
+      }
+
+      // Stamped into empty sky only and set far back, so trees, hills' rim and the topper pass in front
+      function stampSanta(t) {
+        const u = santaProgress(t);
+        if (u > 1) return;
+        const w = Math.round(Math.min(78, COLS * 0.55)), h = Math.round((w * 34) / 110);
+        if (santaCanvas.width !== w || santaCanvas.height !== h) {
+          santaCanvas.width = w;
+          santaCanvas.height = h;
+        }
+        sg.setTransform(1, 0, 0, 1, 0, 0);
+        sg.clearRect(0, 0, w, h);
+        sg.setTransform(w / 110, 0, 0, h / 34, 0, 0);
+        sg.lineCap = sg.lineJoin = "round";
+        drawSanta(t);
+        const img = sg.getImageData(0, 0, w, h).data;
+        const x0 = Math.round(-w + (COLS + w) * u);
+        const y0 = Math.round(ROWS * (0.13 - 0.05 * Math.sin(u * Math.PI)) + Math.sin(t * 2.2));
+        for (let oy = 0; oy < h; oy++) {
+          const ry = y0 + oy;
+          if (ry < 0 || ry >= ROWS) continue;
+          for (let ox = 0; ox < w; ox++) {
+            const i = (oy * w + ox) * 4;
+            const rx = x0 + ox;
+            if (img[i + 3] < 110 || rx < 0 || rx >= COLS) continue;
+            const cell = ry * COLS + rx;
+            const speck = 0.66 + 0.3 * (((ox * 73 + oy * 151) % 17) / 16); // dim and grainy, like the far pines
+            cellR[cell] = img[i] * speck;
+            cellG[cell] = img[i + 1] * speck;
+            cellB[cell] = img[i + 2] * speck;
+            cellGid[cell] = 0;
+            cellZ[cell] = -8.5;
+            cellMode[cell] = 1;
+          }
+        }
+      }
+
       // ----------------------------------------------------------- render scene --
       function renderAsciiScene(t, pose) {
         cellZ.fill(-1e9);
@@ -2309,6 +2430,8 @@
           cellZ[m.cell] = -9.0;
           cellMode[m.cell] = 2;
         }
+
+        stampSanta(t);
 
         // 3) Flanking pine forest (frustum-culled, swaying in breeze) + lamp posts
         {
@@ -2788,6 +2911,10 @@
       }
 
       function renderOverlay(t, dt, pose) {
+        const santa = santaProgress(t);
+        if (!state.paused && dt > 0 && lastSanta < 0.3 && santa >= 0.3) hoho();
+        lastSanta = santa;
+
         octx.setTransform(dpr, 0, 0, dpr, 0, 0);
         octx.clearRect(0, 0, vw, vh);
 
