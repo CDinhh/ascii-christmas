@@ -1049,10 +1049,26 @@
         }
         g.restore();
       }
-      // a crease: the shadowed valley and the lit ridge beside it
-      function crease(x0, y0, cx, cy, x1, y1, w = 1.2, k = 1) {
-        curve(x0, y0, cx, cy, x1, y1, w, `rgba(10,6,28,${0.68 * k})`);
-        curve(x0, y0 - w * 0.85, cx, cy - w * 0.85, x1, y1 - w * 0.85, w * 0.65, `rgba(214,206,255,${0.46 * k})`);
+      // A wrinkle: a wandering line that swells and dies out, with a broken glint beside it. The wobble is seeded
+      // by where it sits, so no two look alike but each one holds still from frame to frame.
+      function crease(x0, y0, x1, y1, w = 1.2, k = 1) {
+        const rnd = (n) => {
+          const v = Math.sin(Math.round((x1 - x0) * 10) * 12.9898 + Math.round((y1 - y0) * 10) * 78.233 + n * 37.719) * 43758.5453; // shape only, so breathing does not reshuffle it
+          return v - Math.floor(v);
+        };
+        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+        const bow = (rnd(1) - 0.5) * len * 0.5;
+        let px = x0, py = y0;
+        for (let i = 1; i <= 5; i++) {
+          const u = i / 5;
+          const off = Math.sin(u * Math.PI) * bow + (i < 5 ? (rnd(i + 2) - 0.5) * 1.8 : 0);
+          const nx = x0 + dx * u - (dy / len) * off, ny = y0 + dy * u + (dx / len) * off;
+          const swell = Math.sin((u - 0.1) * Math.PI) * (0.6 + 0.8 * rnd(i + 9));
+          stroke([[px, py], [nx, ny]], w * (0.35 + 0.75 * swell), `rgba(10,6,28,${(0.25 + 0.4 * swell) * k})`);
+          if (rnd(i + 17) > 0.55) stroke([[px - 0.5, py - w * 0.7], [nx - 0.5, ny - w * 0.7]], w * 0.45, `rgba(214,206,255,${0.24 * k})`);
+          px = nx;
+          py = ny;
+        }
       }
 
       // Hatched blush like the references: soft pink patch + short diagonal strokes
@@ -1122,7 +1138,8 @@
         const shorts = () => g.roundRect(cx - 10.5, by + 20, 21, 7, 2.5);
         inked(shorts, F.shorts);
         drape(shorts, cx - 10.5, cx + 10.5, by + 20, by + 27);
-        for (const s of [-1, 1]) crease(cx + s * 1.5, by + 24, cx + s * 5, by + 24.6, cx + s * 9, by + 26.4, 1);
+        crease(cx - 1, by + 23.4, cx - 7.5, by + 26.2, 1);
+        crease(cx + 2.5, by + 24.8, cx + 6, by + 26.6, 0.8, 0.7);
       }
 
       // Cross-legged on the snow, like him: thighs run out to knees resting on the ground, shins cross
@@ -1317,13 +1334,14 @@
           for (const sy of [7.4, 11]) curve(cx - 14, by + sy + 0.4, cx, by + sy + 2.8, cx + 14, by + sy, 2.1, rgb(F.stripe, 0.92));
           drape(body, cx - 13, cx + 13, by + 1, by + 26);
           flat(() => ell(cx, by + 4.6, 8, 2.6), "rgba(10,6,28,0.3)"); // shade under chin and collar
-          // armpit pulls, a slouch across the middle, ribbed band bunching at the hem
-          for (const s of [-1, 1]) {
-            crease(cx + s * 10.5, by + 8, cx + s * 7, by + 11.5, cx + s * 6, by + 15.5, 1.1);
-            crease(cx + s * 11.5, by + 17.5, cx + s * 7.5, by + 18, cx + s * 3, by + 21, 1.2);
-          }
-          crease(cx - 7, by + 16, cx - 1, by + 18.6, cx + 5, by + 16.8, 1.1, 0.8);
-          for (let x = -10; x <= 10; x += 2.6) stroke([[cx + x, by + 22.3 + Math.sin(x * 0.9)], [cx + x + 0.3, by + 25]], 0.7, "rgba(10,6,28,0.34)");
+          // folds where the knit hangs and bunches: none mirrored, none level
+          crease(cx - 10.8, by + 7.5, cx - 6.5, by + 15, 1.2);
+          crease(cx + 9.8, by + 9, cx + 7.6, by + 13.4, 1, 0.7);
+          crease(cx - 8.5, by + 14, cx - 9.8, by + 22.5, 1.1, 0.8);
+          crease(cx + 2.5, by + 14.5, cx + 6.8, by + 22, 1.3);
+          crease(cx - 4.5, by + 19.5, cx - 1.2, by + 23.5, 0.9, 0.7);
+          crease(cx + 11.6, by + 17, cx + 7.8, by + 21.5, 1, 0.8);
+          for (const x of [-10, -7.8, -4.1, -1.9, 2.4, 3.9, 8.2, 10.1]) stroke([[cx + x, by + 22 + Math.sin(x * 2.3)], [cx + x + Math.sin(x) * 0.8, by + 25]], 0.7, "rgba(10,6,28,0.3)");
           g.restore();
         });
 
@@ -1380,13 +1398,14 @@
         };
         inked(lap, E.shorts);
         drape(lap, bx - 27, bx + 27, by + 27, by + 44);
-        // creases fanning from the seat to the knees, and the sheen on top of each knee
-        for (const s of [-1, 1]) {
-          flat(() => ell(bx + s * 17, by + 34.5, 6.5, 1.8, s * 0.18), "rgba(214,206,255,0.2)");
-          crease(bx + s * 2, by + 34, bx + s * 9, by + 36.5, bx + s * 21, by + 38.5, 1.3);
-          crease(bx + s * 3, by + 38, bx + s * 8, by + 41, bx + s * 15, by + 40.5, 1.1, 0.8);
-          crease(bx + s * 8, by + 31, bx + s * 14, by + 32.5, bx + s * 18, by + 31.5, 1, 0.7);
-        }
+        for (const s of [-1, 1]) flat(() => ell(bx + s * 17, by + 34.5, 6.5, 1.8, s * 0.18), "rgba(214,206,255,0.16)");
+        // cloth pulling from the seat toward each knee, differently on each side
+        crease(bx - 3, by + 33, bx - 17, by + 39.5, 1.4);
+        crease(bx - 6, by + 39.5, bx - 13, by + 36.5, 1, 0.7);
+        crease(bx - 20, by + 32, bx - 23, by + 38, 1, 0.7);
+        crease(bx + 2, by + 35, bx + 11, by + 41, 1.3);
+        crease(bx + 8, by + 32, bx + 21, by + 36.5, 1.1, 0.8);
+        crease(bx + 18, by + 39.5, bx + 23, by + 35, 0.9, 0.6);
         curve(bx - 0.6, by + 33, bx - 2, by + 36, bx - 0.4, by + 40, 1, "rgba(10,6,28,0.55)");
         limb([[bx - 24, by + 40], [bx - 2, by + 45]], 3.8, E.shin);
         limb([[bx + 24, by + 40], [bx + 2, by + 45]], 3.8, E.shin);
@@ -1473,13 +1492,13 @@
         const wave = [];
         for (let y = by + 4; y <= by + 31; y += 0.5) wave.push([bx + 6.8 + Math.sin(y * 0.55) * 1.1, y]);
         stroke(wave, 0.7, E.trim);
-        for (const s of [-1, 1]) {
-          crease(bx + s * 13, by + 10, bx + s * 9, by + 14, bx + s * 7.5, by + 19, 1.2);
-          crease(bx + s * 14.5, by + 22, bx + s * 10, by + 22.5, bx + s * 6.5, by + 27, 1.4);
-          crease(bx + s * 13, by + 28, bx + s * 10.5, by + 27.5, bx + s * 9, by + 31, 1);
-          curve(bx + s * 14.5, by + 7, bx + s * 13.4, by + 20, bx + s * 16.2, by + 31.8, LW, edgeOf(E.jacket));
-        }
-        crease(bx - 3, by + 25, bx + 0.5, by + 27.5, bx + 4, by + 25.5, 1, 0.7); // shirt bunching as he sits
+        for (const s of [-1, 1]) curve(bx + s * 14.5, by + 7, bx + s * 13.4, by + 20, bx + s * 16.2, by + 31.8, LW, edgeOf(E.jacket));
+        crease(bx - 11.5, by + 8, bx - 7.8, by + 19, 1.3);
+        crease(bx - 13.5, by + 19, bx - 10.2, by + 30, 1.2, 0.8);
+        crease(bx - 6.8, by + 23, bx - 9.5, by + 28.5, 0.9, 0.7);
+        crease(bx + 12.5, by + 11, bx + 9.2, by + 17.5, 1.1, 0.8);
+        crease(bx + 9.5, by + 21, bx + 13.8, by + 31, 1.4);
+        crease(bx + 0.5, by + 22, bx - 1.5, by + 29, 0.8, 0.5);
 
         // skull
         inked(() => {
