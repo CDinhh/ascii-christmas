@@ -2354,14 +2354,29 @@
           const ry = y0 + oy;
           if (ry < 0 || ry >= ROWS) continue;
           for (let ox = 0; ox < w; ox++) {
-            const i = (oy * w + ox) * 4;
             const rx = x0 + ox;
-            if (img[i + 3] < 110 || rx < 0 || rx >= COLS) continue;
-            const cell = ry * COLS + rx;
-            const speck = 0.66 + 0.3 * (((ox * 73 + oy * 151) % 17) / 16); // dim and grainy, like the far pines
-            cellR[cell] = img[i] * speck;
-            cellG[cell] = img[i + 1] * speck;
-            cellB[cell] = img[i + 2] * speck;
+            if (rx < 0 || rx >= COLS) continue;
+            // soft focus: each cell averages its 3×3 neighbours, then melts into the sky by how little it covers
+            let r = 0, gr = 0, b = 0, a = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                const x = ox + dx, y = oy + dy;
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                const i = (y * w + x) * 4, k = img[i + 3];
+                r += img[i] * k;
+                gr += img[i + 1] * k;
+                b += img[i + 2] * k;
+                a += k;
+              }
+            }
+            const cover = a / (9 * 255);
+            if (cover < 0.12) continue;
+            const cell = ry * COLS + rx, sky = ry * CH;
+            const speck = 0.7 + 0.3 * (((ox * 73 + oy * 151) % 17) / 16); // grainy, like the far pines
+            const mix = Math.min(0.72, cover); // never fully solid
+            cellR[cell] = lerp(skyR[sky], (r / a) * speck, mix);
+            cellG[cell] = lerp(skyG[sky], (gr / a) * speck, mix);
+            cellB[cell] = lerp(skyB[sky], (b / a) * speck, mix);
             cellGid[cell] = 0;
             cellZ[cell] = -8.5;
             cellMode[cell] = 1;
